@@ -2,6 +2,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plano_parto_pet_saude/services/gestational_age_service.dart';
 
 void main() {
+  test('DUM adds exactly 280 days using calendar dates', () {
+    final now = DateTime(2026, 11, 30);
+    expect(GestationalAgeService.dppFromDum('10092026', onDate: now), '17/06/2027');
+    expect(GestationalAgeService.dppFromDum('29/02/2024', onDate: DateTime(2024, 3, 1)), '05/12/2024');
+    expect(GestationalAgeService.dppFromDum('01/12/2026', onDate: now), isNull);
+    expect(GestationalAgeService.dppFromDum('31/02/2026', onDate: now), isNull);
+    expect(GestationalAgeService.dppFromDum('01/01/2026', onDate: now), isNull);
+  });
   test('normaliza oito dígitos sem aceitar datas impossíveis', () {
     expect(GestationalAgeService.normalizeDpp('17112026'), '17/11/2026');
     expect(GestationalAgeService.normalizeDpp('17/11/2026'), '17/11/2026');

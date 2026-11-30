@@ -28,11 +28,19 @@ void main() {
     return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 
+  Future<void> chooseKnownDpp(WidgetTester tester) async {
+    final button = find.text('Já sei minha DPP pelo pré-natal');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+  }
+
   Future<void> reachPriorities(WidgetTester tester) async {
     final questions = await BirthPlanFlowService().loadQuestions();
     await openChat(tester);
     await sendText(tester, 'Gestante Sintetica');
     await tapChoice(tester, 'Prefiro não informar');
+    await chooseKnownDpp(tester);
     await sendText(tester, testDpp());
     for (final q in questions.skip(3).take(2)) {
       await tapChoice(tester, q.options.first);
@@ -43,6 +51,7 @@ void main() {
     await openChat(tester);
     await sendText(tester, 'Gestante Sintetica');
     await tapChoice(tester, 'Prefiro não informar');
+    await chooseKnownDpp(tester);
     final field = find.byType(TextField).first;
     expect(tester.widget<TextField>(field).keyboardType, TextInputType.number);
     await tester.enterText(field, '31022026');
@@ -66,11 +75,48 @@ void main() {
     await openChat(tester);
     await sendText(tester, 'Gestante Sintetica');
     await tapChoice(tester, 'Prefiro não informar');
+    await chooseKnownDpp(tester);
     final date = testDpp();
     await tester.enterText(find.byType(TextField).first, date.replaceAll('/', ''));
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await advanceChat(tester);
     expect((await StorageService().loadAnswers()).singleWhere((a) => a.questionId == 'dpp').values, [date]);
+  });
+
+  testWidgets('DUM calculates DPP and only saves after confirmation', (tester) async {
+    await openChat(tester);
+    await sendText(tester, 'Gestante Sintetica');
+    await tapChoice(tester, 'Prefiro não informar');
+    expect(find.textContaining('primeiro dia da sua última menstruação'), findsOneWidget);
+    final now = DateTime.now();
+    final dum = DateTime.utc(now.year, now.month, now.day).subtract(const Duration(days: 100));
+    final due = dum.add(const Duration(days: 280));
+    String br(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+    await sendText(tester, br(dum).replaceAll('/', ''));
+    expect(find.byKey(const Key('petita_calculated_dpp')), findsOneWidget);
+    expect(find.text(br(due)), findsOneWidget);
+    expect(await StorageService().loadAnswers(), hasLength(1));
+    final confirm = find.text('Confirmar e continuar');
+    await tester.ensureVisible(confirm);
+    await tester.tap(confirm);
+    await advanceChat(tester);
+    final saved = await StorageService().loadAnswers();
+    expect(saved.singleWhere((a) => a.questionId == 'dpp').values, [br(due)]);
+    expect(saved.any((a) => a.questionId == 'dum'), isFalse);
+    expect(find.textContaining('Escolha sua UBS de referência'), findsOneWidget);
+  });
+
+  testWidgets('unknown DUM and DPP do not invent a date', (tester) async {
+    await openChat(tester);
+    await sendText(tester, 'Gestante Sintetica');
+    await tapChoice(tester, 'Prefiro não informar');
+    final unknown = find.text('Não sei informar');
+    await tester.ensureVisible(unknown);
+    await tester.tap(unknown);
+    await advanceChat(tester);
+    expect(await StorageService().loadAnswers(), hasLength(1));
+    expect(await StorageService().loadConsultationPending(), contains('dpp'));
+    expect(find.textContaining('Quantas semanas de gestação'), findsOneWidget);
   });
 
   testWidgets('31 canonical answers persist with DPP and optional pronouns',
@@ -95,7 +141,8 @@ void main() {
         // Optional onboarding between first and second canonical questions.
         await tapChoice(tester, 'Ela/dela');
       } else if (q.id == 'dpp') {
-        await sendText(tester, testDpp());
+        await chooseKnownDpp(tester);
+    await sendText(tester, testDpp());
       } else if (q.id == 'preferencias_culturais') {
         await tapChoice(tester, 'Sim, vou descrever');
         await sendText(tester, 'Preferencia cultural sintetica');
@@ -199,6 +246,7 @@ void main() {
     expect(find.text('Etapa 2 de 31'), findsOneWidget);
     expect((await StorageService().loadAnswers()).single.values,
         ['Gestante Sintetica']);
+    await chooseKnownDpp(tester);
     await sendText(tester, testDpp());
     expect(await StorageService().loadAnswers(), hasLength(3));
   });
@@ -291,6 +339,7 @@ void main() {
     await tapChoice(tester, 'Ele/dele');
     expect(find.textContaining('se sinta acolhido'), findsOneWidget);
     expect((await StorageService().loadTreatmentPreferences())!.pronouns, 'Ele/dele');
+    await chooseKnownDpp(tester);
     await sendText(tester, testDpp());
     for (final q in questions.skip(3).take(2)) {
       await tapChoice(tester, q.options.first);

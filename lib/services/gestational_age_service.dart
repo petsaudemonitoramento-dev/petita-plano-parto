@@ -12,6 +12,22 @@ class GestationalAgeService {
     return parseDpp(text) == null ? null : text;
   }
 
+  /// Estimate using the first day of the last menstrual period (280 days).
+  /// UTC date-only arithmetic avoids DST changes. Uncertain or implausible
+  /// dates should be confirmed with prenatal care rather than guessed.
+  static String? dppFromDum(String value, {DateTime? onDate}) {
+    final normalized = normalizeDpp(value);
+    final dum = normalized == null ? null : parseDpp(normalized);
+    if (dum == null) return null;
+    final now = onDate ?? DateTime.now();
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final start = DateTime.utc(dum.year, dum.month, dum.day);
+    final days = today.difference(start).inDays;
+    if (days < 0 || days > 294) return null;
+    final due = start.add(const Duration(days: 280));
+    return '${due.day.toString().padLeft(2, '0')}/${due.month.toString().padLeft(2, '0')}/${due.year}';
+  }
+
   static DateTime? parseDpp(String value) {
     final match = RegExp(r'^(\d{2})/(\d{2})/(\d{4})$').firstMatch(value.trim());
     if (match == null) return null;

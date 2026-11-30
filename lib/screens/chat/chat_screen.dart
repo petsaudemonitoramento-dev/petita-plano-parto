@@ -101,6 +101,33 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _writingModeSelected = false;
   String? _cardFeedback;
   String? _dppError;
+  bool _useKnownDpp = false;
+  String? _calculatedDpp;
+  String? _enteredDum;
+  String get _dateQuestion => _useKnownDpp
+      ? 'Qual é a Data Provável do Parto (DPP) informada no seu pré-natal?'
+      : 'Você se lembra do primeiro dia da sua última menstruação (DUM)?';
+  String _dueDateMessage(String date) =>
+      'Que momento especial! 💜 Pela data da sua última menstruação, a previsão para a chegada do seu bebê é $date. Essa é uma estimativa; confirme a data com a equipe de pré-natal.';
+  void _changeDateMode(bool knownDpp) {
+    if (_answering || _petitaSearching) return;
+    _controller.clear();
+    setState(() {
+      _useKnownDpp = knownDpp;
+      _calculatedDpp = null;
+      _enteredDum = null;
+      _dppError = null;
+      _textInputEnabled = true;
+      _writingModeSelected = true;
+    });
+    _resetCardScrollToTop();
+  }
+  Future<void> _confirmCalculatedDpp() async {
+    final due = _calculatedDpp;
+    if (due == null || !_isDppInput || _answering || _petitaSearching) return;
+    // The original DPP field remains the only stored answer for this step.
+    await _answerCurrentQuestion([due]);
+  }
   bool get _isDppInput => !_awaitingPronouns && _currentQuestion >= 0 &&
       _currentQuestion < _questions.length && _questions[_currentQuestion].id == 'dpp';
   final FlutterTts _tts = FlutterTts();
@@ -199,6 +226,24 @@ class _ChatScreenState extends State<ChatScreen> {
         return;
       }
       text = normalized;
+      if (!_useKnownDpp) {
+        final due = GestationalAgeService.dppFromDum(text);
+        if (due == null) {
+          setState(() => _dppError = 'Confira a data da última menstruação ou informe a DPP do pré-natal.');
+          return;
+        }
+        _inputFocusNode.unfocus();
+        _controller.clear();
+        setState(() {
+          _enteredDum = text;
+          _calculatedDpp = due;
+          _dppError = null;
+          _textInputEnabled = false;
+          _writingModeSelected = false;
+        });
+        _resetCardScrollToTop();
+        return;
+      }
       setState(() => _dppError = null);
       _inputFocusNode.unfocus();
     }
@@ -374,6 +419,9 @@ class _ChatScreenState extends State<ChatScreen> {
     _showCardExplanation = false;
     _cardFeedback = null;
     _dppError = null;
+    _useKnownDpp = false;
+    _calculatedDpp = null;
+    _enteredDum = null;
     _writingModeSelected = false;
     if (_readingVoice) {
       try { await _tts.stop(); } catch (_) { /* Voice playback is optional. */ }
@@ -931,7 +979,9 @@ class _ChatScreenState extends State<ChatScreen> {
       await _tts.setSpeechRate(0.46);
       final q = _questions[_currentQuestion];
       final text = [
-        _displayWording(q.question),
+        if (q.id == 'dpp')
+          _calculatedDpp == null ? _dateQuestion : _dueDateMessage(_calculatedDpp!)
+        else _displayWording(q.question),
         if (q.options.isNotEmpty) 'Alternativas: ${q.options.map(_displayWording).join('. ')}.',
         if (_showCardExplanation)
           BirthPlanExplanations.forQuestion(q.id) ?? '',
@@ -952,8 +1002,8 @@ class _ChatScreenState extends State<ChatScreen> {
     return !administrative.contains(_questions[_currentQuestion].id);
   }
 
-  Future<void> _deferCurrentQuestion() async {
-    if (_answering || !_canDeferCurrentQuestion) return;
+  Future<void> _deferCurrentQuestion({bool unknownDate = false}) async {
+    if (_answering || _petitaSearching || (!_canDeferCurrentQuestion && !(unknownDate && _isDppInput))) return;
     _answering = true;
     try {
       final q = _questions[_currentQuestion];
@@ -1071,6 +1121,67 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Widget _buildDateCard(BirthPlanQuestion q) {
+    final due = _calculatedDpp;
+    return _buildAdaptivePanel(
+      section: _displayWording(q.section),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (_treatmentAcknowledgement != null) ...[
+          Text(_treatmentAcknowledgement!, style: const TextStyle(color: AppColors.petDarkBlue, height: 1.3)),
+          const SizedBox(height: 12),
+        ],
+        if (due == null) ...[
+          Text(_dateQuestion, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.petDarkBlue)),
+          const SizedBox(height: 9),
+          Text(_useKnownDpp
+            ? 'Use a data informada pela equipe de saúde, inclusive se foi definida por ultrassonografia.'
+            : 'Com essa data, posso calcular uma previsão para o nascimento do seu bebê. Digite o primeiro dia do último período menstrual. Se não tiver certeza, use a DPP do pré-natal.',
+            style: const TextStyle(height: 1.4, color: AppColors.textPrimary)),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(key: const Key('petita_voice_button'), onPressed: _toggleQuestionVoice,
+            icon: Icon(_readingVoice ? Icons.stop_circle_outlined : Icons.volume_up_outlined),
+            label: Text(_readingVoice ? 'Parar leitura' : 'Ouvir pergunta', textAlign: TextAlign.center)),
+          const SizedBox(height: 10),
+          OutlinedButton(onPressed: () => _changeDateMode(!_useKnownDpp),
+            child: Text(_useKnownDpp ? 'Calcular pela última menstruação' : 'Já sei minha DPP pelo pré-natal', textAlign: TextAlign.center)),
+          TextButton(onPressed: () => _deferCurrentQuestion(unknownDate: true),
+            child: const Text('Não sei informar', textAlign: TextAlign.center)),
+        ] else ...[
+          const Text('Que momento especial! 💜', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.petDarkBlue)),
+          const SizedBox(height: 8),
+          Text('Pela data da sua última menstruação ($_enteredDum), a previsão para a chegada do seu bebê é:', style: const TextStyle(height: 1.4)),
+          const SizedBox(height: 12),
+          Semantics(liveRegion: true, child: Container(
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(color: AppColors.softPink, borderRadius: BorderRadius.circular(16)),
+            child: Column(children: [
+              Text(due, key: const Key('petita_calculated_dpp'), style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w800, color: AppColors.petDarkBlue), textAlign: TextAlign.center),
+              const Text('Data provável do parto', textAlign: TextAlign.center),
+            ]),
+          )),
+          const SizedBox(height: 10),
+          const Text('Essa é uma estimativa, não uma data garantida. Confirme com sua equipe de pré-natal.', style: TextStyle(height: 1.4, color: AppColors.textPrimary)),
+          const SizedBox(height: 14),
+          FilledButton(onPressed: _confirmCalculatedDpp,
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC23880)),
+            child: const Text('Confirmar e continuar', textAlign: TextAlign.center)),
+          TextButton(onPressed: () {
+            final previous = _enteredDum;
+            _changeDateMode(false);
+            if (previous != null) _controller.text = previous;
+          }, child: const Text('Corrigir a data informada', textAlign: TextAlign.center)),
+          TextButton(onPressed: () => _changeDateMode(true), child: const Text('Usar DPP do pré-natal', textAlign: TextAlign.center)),
+          TextButton(onPressed: _toggleQuestionVoice, child: Text(_readingVoice ? 'Parar leitura' : 'Ouvir previsão')),
+        ],
+        if (_showCardExplanation) const Padding(
+          padding: EdgeInsets.symmetric(vertical: 10),
+          child: Text('A DUM é o primeiro dia da última menstruação. Somamos 280 dias para estimar a DPP. Ciclos irregulares ou uma DUM incerta podem alterar a estimativa. Use a DPP definida pelo pré-natal quando disponível.')),
+        TextButton.icon(onPressed: () => setState(() => _showCardExplanation = !_showCardExplanation),
+          icon: const Icon(Icons.lightbulb_outline), label: Text(_showCardExplanation ? 'Ocultar explicação' : 'Quero entender melhor')),
+      ]),
+    );
+  }
+
   Widget _buildQuestionCard() {
     final q = _questions[_currentQuestion];
     final options = <String>[
@@ -1079,6 +1190,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (q.options.isNotEmpty) 'Escrever minha resposta',
     ];
     final explanation = BirthPlanExplanations.forQuestion(q.id);
+    if (q.id == 'dpp') return _buildDateCard(q);
     final compact = MediaQuery.sizeOf(context).width < 360;
     final isSectionStart = _currentQuestion == 0 || _questions[_currentQuestion - 1].section != q.section;
     final introduction = isSectionStart || q.id == 'ubs_referencia' ? _introForQuestion(q) : '';
