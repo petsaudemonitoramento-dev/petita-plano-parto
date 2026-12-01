@@ -18,6 +18,29 @@ class ScopedAdminTests(unittest.TestCase):
         op = enrollment.uid()
         r = json.loads(self.value(s, f"SELECT petita.request_ubs_team_access('{unit}','{op}')"))
         return s, p, r['id'], op
+    def test_global_promotion_requires_verified_approved_professional(self):
+        self.value('admin', f"SELECT petita.set_local_admin('{base.TEAM_A}',true)")
+        s, p, req, _ = self.professional('TEST-B')
+        self.deny('admin', f"SELECT petita.promote_global_admin('{p}')")
+        self.value('admin', f"SELECT petita.decide_team_access_request('{req}',true)")
+        self.deny('team-a', f"SELECT petita.promote_global_admin('{p}')")
+        self.deny(s, f"SELECT petita.promote_global_admin('{p}')")
+        self.deny('team-a', 'SELECT * FROM petita.list_global_admins()')
+        base.sql(f"""UPDATE neon_auth."user" SET "emailVerified"=false WHERE id='{s}'""",'postgres')
+        self.deny('admin', f"SELECT petita.promote_global_admin('{p}')")
+        base.sql(f"""UPDATE neon_auth."user" SET "emailVerified"=true WHERE id='{s}'""",'postgres')
+        result=json.loads(self.value('admin',f"SELECT petita.promote_global_admin('{p}')"))
+        self.assertEqual(result['admin_scope'],'global')
+        self.assertEqual(self.value(s,'SELECT petita.admin_scope()'),'global')
+        self.assertEqual(self.value(s,'SELECT petita_private.is_admin()'),'t')
+        self.assertEqual(self.value(s,"SELECT coalesce(petita_private.team_ubs(),'none')"),'none')
+        self.assertEqual(self.value(s,'SELECT count(*) FROM petita.birth_plans'),'0')
+        self.assertEqual(self.value('admin',f"SELECT count(*) FROM petita.list_global_admins() WHERE profile_id='{p}'"),'1')
+        self.deny('admin', f"SELECT petita.promote_global_admin('{p}')")
+        self.assertEqual(base.sql(f"SELECT count(*) FROM petita_private.global_admin_promotions WHERE profile_id='{p}' AND actor_id='{base.ADMIN}'",'postgres').stdout.strip(),'1')
+        # Keep fixture state isolated from tests for mail-recipient counts.
+        base.sql(f"UPDATE petita.profiles SET active=false WHERE id='{p}'",'postgres')
+        self.value('admin', f"SELECT petita.set_local_admin('{base.TEAM_A}',false)")
     def test_scope_and_mail_routing(self):
         self.value('admin', f"SELECT petita.set_local_admin('{base.TEAM_A}',true)")
         self.value('admin', f"SELECT petita.set_local_admin('{base.TEAM_B}',true)")
@@ -82,7 +105,7 @@ def main():
           CREATE TABLE neon_auth.account("userId" uuid REFERENCES neon_auth."user"(id),"providerId" text,PRIMARY KEY("userId","providerId"));
           GRANT USAGE ON SCHEMA neon_auth TO petita_test_migrator WITH GRANT OPTION;
           GRANT SELECT ON neon_auth."user",neon_auth.account TO petita_test_migrator WITH GRANT OPTION;''','postgres')
-        for name in ['004_auth_enrollment','005_sync_consent','006_patient_ubs','007_patient_signup','008_educational_knowledge','009_patient_no_ubs_preference','010_professional_enrollment','011_admin_google_approval','012_scoped_admin','013_access_mail']:
+        for name in ['004_auth_enrollment','005_sync_consent','006_patient_ubs','007_patient_signup','008_educational_knowledge','009_patient_no_ubs_preference','010_professional_enrollment','011_admin_google_approval','012_scoped_admin','013_global_admin_promotion','014_access_mail']:
             base.sql(f"SET petita.migration_target='isolated-homologation'; SET petita.auth_issuer='{base.ISSUER}';\n"+(base.MIGRATIONS/f'{name}.up.sql').read_text(),'petita_test_migrator')
         result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(ScopedAdminTests))
         return 0 if result.wasSuccessful() else 1
