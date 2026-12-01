@@ -1,0 +1,26 @@
+name: Validar administração por UBS e notificações
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [feat/neon-enrollment-20261126]
+permissions:
+  contents: read
+jobs:
+  postgres-synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile tools/test_neon_scoped_admin.py
+      - run: bash tool/run_bounded_audit.sh scoped-admin 300 python3 tools/test_neon_scoped_admin.py
+  node:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --prefix backend --no-audit --no-fund
+      - run: npm --prefix backend test
