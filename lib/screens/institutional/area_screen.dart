@@ -25,7 +25,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
   bool get _globalAdmin => _profile?['role'] == 'admin';
   bool get _localAdmin => _profile?['admin_scope'] == 'local';
   bool get _isAdmin => _globalAdmin || _localAdmin;
-  List<Map<String, dynamic>> _adminCandidates = [];
+  List<Map<String, dynamic>> _adminCandidates = [], _adminRequests = [];
   List<Map<String, dynamic>> _questions = [],
       _team = [],
       _patients = [],
@@ -48,7 +48,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
   void _authChanged() {
     if (!mounted) return;
     if (runtime?.auth.signedIn != true || (_subject != null && runtime?.auth.subject != _subject)) {
-      setState(() { _profile = null; _questions = []; _team = []; _patients = []; _adminCandidates = []; _ubs = []; _subject = null; });
+      setState(() { _profile = null; _questions = []; _team = []; _patients = []; _adminCandidates = []; _adminRequests = []; _ubs = []; _subject = null; });
     } else {
       setState(() {});
     }
@@ -72,7 +72,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
     await r.auth.restore();
     if (!mounted) return;
     if (!r.auth.signedIn) {
-      if (mounted) setState(() { _profile = null; _questions = []; _team = []; _patients = []; _adminCandidates = []; _ubs = []; _code = null; _subject = null; _requestSent = false; });
+      if (mounted) setState(() { _profile = null; _questions = []; _team = []; _patients = []; _adminCandidates = []; _adminRequests = []; _ubs = []; _code = null; _subject = null; _requestSent = false; });
       return;
     }
     if (_subject != r.auth.subject) {
@@ -88,22 +88,25 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
     if (mounted)
       setState(() {
         _profile = profile;
-        if (!_globalAdmin && ['knowledge','delegation'].contains(_adminSection)) _adminSection = 'professionals';
+        if (!_globalAdmin && ['knowledge','delegation','admins'].contains(_adminSection)) _adminSection = 'professionals';
         _questions = [];
         _team = [];
-        _patients = []; _adminCandidates = [];
+        _patients = []; _adminCandidates = []; _adminRequests = [];
       });
     if (widget.adminEntry && !_isAdmin) return;
     List<Map<String, dynamic>> questions = [],
         team = [],
         patients = [],
-        ubs = [], candidates = [];
+        ubs = [], candidates = [], adminRequests = [];
     if (widget.myQuestions) {
       questions = await r.api.listMyQuestions();
     } else if (_globalAdmin || (_localAdmin && widget.adminEntry)) {
       team = await r.api.listProfessionalApprovals();
       patients = await r.api.listPatientUbsRequests();
-      if (_globalAdmin) candidates = await r.api.listLocalAdminCandidates();
+      if (_globalAdmin) {
+        candidates = await r.api.listLocalAdminCandidates();
+        adminRequests = await r.api.listAdminRequests();
+      }
     } else if (profile['role'] == 'ubs_team') {
       questions = await r.api.listTeamQueue();
     } else if (profile['role'] == 'professional_pending') {
@@ -118,6 +121,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
         _patients = patients;
         _ubs = ubs;
         _adminCandidates = candidates;
+        _adminRequests = adminRequests;
       });
   }
 
@@ -137,7 +141,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
               'Não foi possível confirmar o acesso ou concluir a operação. Entre na conta institucional e tente novamente. A aprovação depende da instituição.';
           _questions = [];
           _team = [];
-          _patients = []; _adminCandidates = [];
+          _patients = []; _adminCandidates = []; _adminRequests = [];
         });
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -217,7 +221,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
         child: Row(children: [
           const Icon(Icons.pending_actions_outlined, color: Colors.white),
           const SizedBox(width: 12),
-          Expanded(child: Text(_busy ? 'Consultando solicitações…' : '${_team.length + _patients.length} solicitações pendentes', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))),
+          Expanded(child: Text(_busy ? 'Consultando solicitações…' : '${_team.length + _patients.length + _adminRequests.length} solicitações pendentes', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))),
         ])),
     ]),
   );
@@ -353,6 +357,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
               _adminTile('professionals', 'Aprovar profissionais', 'Solicitações de acesso', Icons.badge_outlined, width, count: _team.length),
               _adminTile('patients', 'Vínculos de gestantes', 'Solicitações de UBS', Icons.link, width, count: _patients.length),
               if (_globalAdmin) _adminTile('knowledge', 'Base educativa', 'Conteúdo do chat', Icons.menu_book_outlined, width),
+              if (_globalAdmin) _adminTile('admins', 'Administração geral', 'Solicitações administrativas', Icons.admin_panel_settings_outlined, width, count: _adminRequests.length),
               if (_globalAdmin) _adminTile('delegation', 'Administradores locais', 'Conceder ou retirar acesso', Icons.shield_outlined, width),
               _adminTile('access', 'Revogar acessos', 'Permissões e vínculos', Icons.admin_panel_settings_outlined, width),
             ]);
@@ -377,6 +382,25 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
               _question.clear(); _keywords.clear(); _educationalAnswer.clear();
             }),
           ])),
+          if (_globalAdmin && _adminSection == 'admins') ...[
+            const Text('Solicitações de administração geral', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            const Text('A aprovação abaixo concede acesso a todas as UBS. Para administração de uma UBS, use Administradores locais.'),
+            if (_adminRequests.isEmpty) _emptyQueue('Nenhuma solicitação administrativa pendente.'),
+            for (final request in _adminRequests)
+              SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('${request['display_name']} • ${request['email']}'),
+                button('Aprovar administrador geral', () async {
+                  if (!await _confirm('Conceder acesso geral a todas as UBS?')) throw _Cancelled();
+                  await runtime!.api.decideAdminRequest(request['requester_id'] as String, true);
+                  await _load();
+                }),
+                button('Recusar solicitação administrativa', () async {
+                  if (!await _confirm('Recusar solicitação administrativa?')) throw _Cancelled();
+                  await runtime!.api.decideAdminRequest(request['requester_id'] as String, false);
+                  await _load();
+                }),
+              ])),
+          ],
           if (_globalAdmin && _adminSection == 'delegation') ...[
             const Text('Administradores locais', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
             const Text('Somente profissionais com vínculo ativo podem receber administração da própria UBS.'),
