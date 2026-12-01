@@ -72,6 +72,8 @@ jobs:
           cd /tmp/petita-baseline
           echo '1b6d126b07444c5ae982bf30f927c22edf510150400d53ff14d449b2f77018f5  app-debug.apk' | sha256sum -c -
           cd "$GITHUB_WORKSPACE"
+          # Report raw APK sizes even if the independent signature check fails.
+          python3 -c 'from pathlib import Path; import json; print(json.dumps({p.name:p.stat().st_size for p in Path("build/app/outputs/flutter-apk").glob("*release.apk")}, indent=2))'
           tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
           python3 tool/verify_optimized_apks.py --baseline /tmp/petita-baseline/app-debug.apk --variant "$VARIANT" --build-tools "$tools_dir" --apk-dir build/app/outputs/flutter-apk --report apk-size-report.json
           cat apk-size-report.json >> "$GITHUB_STEP_SUMMARY"

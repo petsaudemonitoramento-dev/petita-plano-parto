@@ -36,8 +36,22 @@ def abis(apk):
         return sorted(n.split('/')[1] for n in names if re.fullmatch(r'lib/[^/]+/libflutter\.so', n))
 
 def cert(apk):
-    output = run(a.build_tools / 'apksigner', 'verify', '--print-certs', apk)
-    return re.findall(r'Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]+)', output)
+    # A successful apksigner exit code is mandatory; do not infer validity from
+    # an extracted digest alone. Accommodate build-tools output variants.
+    output = run(a.build_tools / 'apksigner', 'verify', '--verbose', '--print-certs', apk)
+    digests = []
+    for line in output.splitlines():
+        match = re.fullmatch(r'\s*Signer\s+#?\d+\s+certificate(?:\s+#?\d+)?\s+SHA-256\s+digest\s*:\s*([0-9a-fA-F:\s]+)\s*', line, re.IGNORECASE)
+        if match:
+            digest = re.sub(r'[:\s]', '', match.group(1)).lower()
+            if re.fullmatch(r'[0-9a-f]{64}', digest):
+                digests.append(digest)
+    if not digests:
+        # APK signing certificates are public metadata, not private keys.
+        print(f'apksigner diagnostic for {apk.name}:', flush=True)
+        print(output, flush=True)
+        raise AssertionError(f'No verified signer SHA-256 fingerprint for {apk.name}')
+    return sorted(set(digests))
 
 baseline_assets = assets(a.baseline)
 assert baseline_assets and 'data/birth_plan_flow.json' in baseline_assets
