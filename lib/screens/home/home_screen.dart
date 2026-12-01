@@ -18,6 +18,28 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.pushNamed(context, AppRoutes.chat);
   }
 
+  Future<void> _personalize(PetitaAppearanceController controller) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => PetitaAppearanceScope(
+        controller: controller,
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const PetitaPalettePicker(),
+              const SizedBox(height: 20),
+              FilledButton(onPressed: () => Navigator.pop(sheetContext),
+                child: const Text('Concluir')),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _removeConsent() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -49,6 +71,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final appearance = PetitaAppearanceScope.of(context);
     final palette = appearance?.value ?? PetitaPalette.rosa;
+    final media = MediaQuery.of(context);
+    final heroHeight = (media.size.height - media.padding.vertical - 84).clamp(0.0, 1000.0).toDouble();
     return Scaffold(
       backgroundColor: const Color(0xFFF9F6FF),
       body: SafeArea(child: Center(child: ConstrainedBox(
@@ -71,6 +95,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ]),
             const SizedBox(height: 14),
             Container(
+              constraints: BoxConstraints(minHeight: heroHeight),
               decoration: BoxDecoration(
                 gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
                   colors: palette.heroColors),
@@ -84,14 +109,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 Positioned(left: -50, bottom: 20, child: Container(width: 115, height: 115,
                   decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withAlpha((255 * 0.08).round())))),
                 Padding(padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-                  child: Column(children: [
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: (heroHeight - 42).clamp(0.0, 1000.0).toDouble()),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                       Icon(Icons.auto_awesome_rounded, size: 14, color: Colors.white.withAlpha((255 * 0.9).round())),
                       const SizedBox(width: 7),
                       const Flexible(child: Text('SUA JORNADA COMEÇA AQUI', textAlign: TextAlign.center, style: TextStyle(
                         color: Colors.white, fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w800))),
                     ]),
-                    const PetitaAnimatedMascot(size: 168),
+                    PetitaAnimatedMascot(size: (media.size.width * 0.50).clamp(148.0, 210.0).toDouble()),
                     const SizedBox(height: 2),
                     const Text('Olá, eu sou a Petita!', textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
@@ -113,7 +140,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       label: const Text('Criar meu plano de parto',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
                     )),
-                    const SizedBox(height: 12),
+                    if (appearance != null)
+                      TextButton.icon(
+                        key: const Key('petita_personalize_link'),
+                        onPressed: () => _personalize(appearance),
+                        style: TextButton.styleFrom(foregroundColor: Colors.white),
+                        icon: const Icon(Icons.palette_outlined, size: 16),
+                        label: const Text('Personalizar Petita', style: TextStyle(decoration: TextDecoration.underline, decorationColor: Colors.white)),
+                      ),
+                    const SizedBox(height: 4),
                     const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                       Icon(Icons.shield_outlined, color: Colors.white, size: 15),
                       SizedBox(width: 6),
@@ -121,11 +156,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         style: TextStyle(color: Colors.white, fontSize: 12))),
                     ]),
                   ]),
+                  ),
                 ),
               ]),
             ),
-            const SizedBox(height: 12),
-            if (appearance != null) const PetitaPalettePicker(),
             const SizedBox(height: 18),
             _HomeAction(
               icon: Icons.account_circle_outlined,
