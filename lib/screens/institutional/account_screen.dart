@@ -416,7 +416,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
       if (mounted) {
         _password.clear();
         _otp.clear();
-        setState(() => _busy = false);
+        setState(() { _busy = false; _showPassword = false; });
       }
     }
   }
@@ -486,7 +486,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
               SectionCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Text(
-                    _mode == 'signup' ? (widget.professional ? 'Etapa 1 de 2 • Criar conta profissional' : 'Crie sua conta') : _mode == 'reset' ? 'Recupere sua senha' : 'Entrar',
+                    _mode == 'signup' ? (widget.professional ? 'Etapa 1 de 2 • Criar conta profissional' : 'Crie sua conta') : _mode == 'reset' ? 'Recupere sua senha' : 'Entre na sua conta',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
