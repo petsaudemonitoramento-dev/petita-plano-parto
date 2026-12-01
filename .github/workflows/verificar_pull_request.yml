@@ -2,7 +2,7 @@ name: Verificar Pull Request Petita
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/neon-enrollment-20261126]
   workflow_dispatch:
     inputs:
       ios_only:
