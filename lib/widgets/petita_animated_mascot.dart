@@ -17,7 +17,7 @@ class _PetitaAnimatedMascotState extends State<PetitaAnimatedMascot>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.of(context).disableAnimations || !TickerMode.of(context)) {
+    if (MediaQuery.of(context).disableAnimations || !TickerMode.valuesOf(context).enabled) {
       _motion.stop();
       _motion.value = 0;
     } else if (!_motion.isAnimating) {
@@ -72,7 +72,7 @@ class _PetitaPortraitImageState extends State<PetitaPortraitImage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _allowMotion = !MediaQuery.of(context).disableAnimations && TickerMode.of(context);
+    _allowMotion = !MediaQuery.of(context).disableAnimations && TickerMode.valuesOf(context).enabled;
     final palette = PetitaAppearanceScope.paletteOf(context);
     if (_palette != palette) {
       _palette = palette;
