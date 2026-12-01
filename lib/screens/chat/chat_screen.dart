@@ -94,6 +94,7 @@ class _ChatScreenState extends State<ChatScreen> {
   int _currentQuestion = -1;
   bool _loading = true;
   bool _showFirstIntro = false;
+  bool _showDueIntro = false;
   bool _firstIntroPlayed = false;
   bool _answering = false;
   bool _confirmingSelection = false;
@@ -118,6 +119,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _controller.clear();
     setState(() {
       _useKnownDpp = knownDpp;
+      _showDueIntro = false;
       _calculatedDpp = null;
       _enteredDum = null;
       _dppError = null;
@@ -241,6 +243,7 @@ class _ChatScreenState extends State<ChatScreen> {
         setState(() {
           _enteredDum = text;
           _calculatedDpp = due;
+          _showDueIntro = !MediaQuery.of(context).disableAnimations;
           _dppError = null;
           _textInputEnabled = false;
           _writingModeSelected = false;
@@ -424,6 +427,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _cardFeedback = null;
     _dppError = null;
     _useKnownDpp = false;
+    _showDueIntro = false;
     _calculatedDpp = null;
     _enteredDum = null;
     _writingModeSelected = false;
@@ -1183,32 +1187,14 @@ class _ChatScreenState extends State<ChatScreen> {
           const SizedBox(height: 8),
           Text('Pela data da sua última menstruação ($_enteredDum), a previsão para a chegada do seu bebê é:', style: const TextStyle(height: 1.4)),
           const SizedBox(height: 12),
-          TweenAnimationBuilder<double>(
-            key: ValueKey('petita_due_reveal_$due'),
-            tween: Tween(begin: 0.0, end: 1.0),
-            duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 1900),
-            builder: (context, value, child) {
-              // Hold briefly while the keyboard closes, then reveal the actual
-              // date with a deliberate, perceptible motion (no changing digits).
-              final progress = ((value - .20) / .65).clamp(0.0, 1.0).toDouble();
-              final entrance = Curves.easeOutCubic.transform(progress);
-              return Stack(alignment: Alignment.center, children: [
-                Opacity(opacity: 1 - entrance,
-                  child: Icon(Icons.calendar_month_outlined, color: palette.confirm, size: 34)),
-                Opacity(opacity: entrance,
-                  child: Transform.translate(offset: Offset(0, 18 * (1 - entrance)),
-                    child: Transform.scale(scale: .82 + .18 * entrance, child: child))),
-              ]);
-            },
-            child: Semantics(liveRegion: true, child: Container(
-              padding: const EdgeInsets.all(15),
-              decoration: BoxDecoration(color: palette.soft, borderRadius: BorderRadius.circular(16)),
-              child: Column(children: [
-                Text(due, key: const Key('petita_calculated_dpp'), style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, color: palette.confirm), textAlign: TextAlign.center),
-                const Text('Data provável do parto', textAlign: TextAlign.center),
-              ]),
-            )),
-          ),
+          Semantics(liveRegion: true, child: Container(
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(color: palette.soft, borderRadius: BorderRadius.circular(16)),
+            child: Column(children: [
+              Text(due, key: const Key('petita_calculated_dpp'), style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, color: palette.confirm), textAlign: TextAlign.center),
+              const Text('Data provável do parto', textAlign: TextAlign.center),
+            ]),
+          )),
           const SizedBox(height: 10),
           const Text('Essa é uma estimativa, não uma data garantida. Confirme com sua equipe de pré-natal.', style: TextStyle(height: 1.4, color: AppColors.textPrimary)),
           const SizedBox(height: 14),
@@ -1236,13 +1222,20 @@ class _ChatScreenState extends State<ChatScreen> {
     _resetCardScrollToTop();
   }
 
-  Widget _buildFirstIntro() {
+  void _finishDueIntro() {
+    if (!mounted || !_showDueIntro) return;
+    setState(() => _showDueIntro = false);
+    _resetCardScrollToTop();
+  }
+
+  Widget _buildFirstIntro({bool dueDate = false}) {
     final q = _questions[_currentQuestion];
     final palette = PetitaAppearanceScope.paletteOf(context);
-    final intro = ChatMessage(text: _introForQuestion(q), isUser: false, addressByName: true)
+    final intro = ChatMessage(text: dueDate ? 'Calculei uma previsão para a chegada do seu bebê! 💜 Vamos conferir a data com carinho.' : _introForQuestion(q), isUser: false, addressByName: true)
         .textForAccount(signedIn: _auth?.signedIn == true, accountName: _auth?.user?['name']);
+    final finish = dueDate ? _finishDueIntro : _finishFirstIntro;
     return SingleChildScrollView(
-      key: const Key('petita_intro_scene'),
+      key: Key(dueDate ? 'petita_due_intro_scene' : 'petita_intro_scene'),
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
       child: Center(child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
@@ -1252,19 +1245,20 @@ class _ChatScreenState extends State<ChatScreen> {
           TweenAnimationBuilder<double>(
             tween: Tween(begin: 0.0, end: 1.0),
             duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 3800),
-            onEnd: _finishFirstIntro,
+            key: ValueKey(dueDate ? 'due_intro_motion' : 'first_intro_motion'),
+            onEnd: finish,
             builder: (context, value, child) {
-              final entrance = Curves.easeOutCubic.transform((value * 7).clamp(0.0, 1.0).toDouble());
+              final entrance = Curves.easeOutCubic.transform((value * 5).clamp(0.0, 1.0).toDouble());
               return Opacity(opacity: entrance,
-                child: Transform.translate(offset: Offset(0, 12 * (1 - entrance)), child: child));
+                child: Transform.translate(offset: Offset(0, 16 * (1 - entrance)), child: child));
             },
             child: Column(children: [
               Container(width: 164, height: 164,
                 decoration: BoxDecoration(shape: BoxShape.circle, color: palette.soft),
                 alignment: Alignment.center,
-                child: const PetitaPortraitImage(size: 150, pose: PetitaPose.acenando)),
+                child: PetitaPortraitImage(size: 150, pose: dueDate ? PetitaPose.feliz : PetitaPose.acenando)),
               const SizedBox(height: 20),
-              Text('Vamos começar?', textAlign: TextAlign.center,
+              Text(dueDate ? 'Que momento especial!' : 'Vamos começar?', textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: palette.confirm)),
               const SizedBox(height: 12),
               Semantics(liveRegion: true, child: Container(
@@ -1276,9 +1270,9 @@ class _ChatScreenState extends State<ChatScreen> {
             ]),
           ),
           const SizedBox(height: 20),
-          TextButton.icon(onPressed: _finishFirstIntro,
+          TextButton.icon(onPressed: finish,
             icon: const Icon(Icons.arrow_forward_rounded),
-            label: const Text('Começar agora')),
+            label: Text(dueDate ? 'Ver previsão agora' : 'Começar agora')),
         ]),
       )),
     );
@@ -1402,7 +1396,7 @@ class _ChatScreenState extends State<ChatScreen> {
               child: _awaitingPronouns
                   ? _buildPronounsCard()
                   : _currentQuestion >= 0
-                      ? (_showFirstIntro ? _buildFirstIntro() : _buildQuestionCard())
+                      ? (_showFirstIntro ? _buildFirstIntro() : _showDueIntro ? _buildFirstIntro(dueDate: true) : _buildQuestionCard())
                       : ListView.builder(
                 controller: _scrollController,
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
@@ -1455,7 +1449,7 @@ class _ChatScreenState extends State<ChatScreen> {
             // da tela com um campo desabilitado e avisos repetidos.
             // O campo reaparece automaticamente quando a usuaria escolhe
             // escrever uma resposta ou retorna ao chat.
-            if (!_showFirstIntro && (_textInputEnabled || (!_awaitingPronouns && _currentQuestion < 0)))
+            if (!_showFirstIntro && !_showDueIntro && (_textInputEnabled || (!_awaitingPronouns && _currentQuestion < 0)))
               _ChatInput(
                 controller: _controller,
                 focusNode: _inputFocusNode,
