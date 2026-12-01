@@ -86,7 +86,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Image.asset('assets/images/pet_saude_avatar.png')),
               const SizedBox(width: 10),
               const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('PETITA', style: TextStyle(fontSize: 19, letterSpacing: 2, fontWeight: FontWeight.w900, color: Color(0xFF4E237F))),
+                Text('Petita', style: TextStyle(fontSize: 23, letterSpacing: .15, fontWeight: FontWeight.w500, color: Color(0xFF4E237F))),
                 Text('Seu espaço de cuidado', style: TextStyle(fontSize: 11, color: Color(0xFF806D98))),
               ])),
               Container(width: 46, height: 46, padding: const EdgeInsets.all(3),
