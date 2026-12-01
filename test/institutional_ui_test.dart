@@ -17,7 +17,7 @@ import 'package:plano_parto_pet_saude/models/user_profile.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  InstitutionalRuntime runtime(String role, List<String> requests, {bool verified = false}) {
+  InstitutionalRuntime runtime(String role, List<String> requests, {bool verified = false, String? scope}) {
     final auth = InstitutionalAuth(FixtureAuthTransport()..emailVerified = verified);
     final vault = MemoryVault();
     final api = NeonApiClient(
@@ -29,6 +29,8 @@ void main() {
                 {
                   'id': '00000000-0000-4000-8000-000000000001',
                   'role': role,
+                  'admin_scope': scope ?? (role == 'admin' ? 'global' : 'none'),
+                  'admin_ubs': scope == 'local' ? 'FIXTURE-A' : null,
                   'ubs_code': null
                 }
               ],
@@ -126,6 +128,22 @@ void main() {
     expect(find.text('Vínculos de gestantes pendentes'), findsOneWidget);
     expect(find.text('Solicitações profissionais pendentes'), findsNothing);
   });
+  testWidgets('local admin cannot access general administrator promotion', (tester) async {
+    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final calls = <String>[];
+    await tester.pumpWidget(MaterialApp(home: InstitutionalAreaScreen(
+      adminEntry: true, runtime: runtime('ubs_team', calls, scope: 'local'))));
+    await finishAction(tester, calls);
+    expect(find.text('Administração da UBS'), findsOneWidget);
+    expect(find.text('Aprovar profissionais'), findsOneWidget);
+    expect(find.text('Administradores locais'), findsNothing);
+    expect(find.text('Administração geral'), findsNothing);
+    expect(calls, isNot(contains('GET /api/admin/global-admins')));
+    expect(calls, isNot(contains('GET /api/admin/local-admins')));
+  });
   testWidgets('successful admin login opens administration directly', (tester) async {
     tester.view.physicalSize = const Size(900, 1600);
     tester.view.devicePixelRatio = 1;
@@ -150,7 +168,7 @@ void main() {
     await finishAction(tester, calls);
     await tester.enterText(find.byType(TextField).at(0), 'fixture@example.invalid');
     await tester.enterText(find.byType(TextField).at(1), 'synthetic-password');
-    await tester.tap(find.text('Entrar'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Entrar'));
     await tester.pump();
     await finishAction(tester, calls);
     await tester.pumpAndSettle();
@@ -183,7 +201,7 @@ void main() {
     await r.auth.logout();
     await tester.pumpWidget(MaterialApp(home: InstitutionalAccountScreen(runtime: r)));
     await tester.pumpAndSettle();
-    expect(find.text('Entrar'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Entrar'), findsOneWidget);
     expect(find.text('Seu nome'), findsNothing);
     expect(find.text('Código recebido por e-mail'), findsNothing);
     await tester.tap(find.text('Criar conta'));
