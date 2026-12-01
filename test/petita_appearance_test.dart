@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:plano_parto_pet_saude/widgets/petita_appearance.dart';
 import 'package:plano_parto_pet_saude/widgets/petita_animated_mascot.dart';
 
+import 'package:plano_parto_pet_saude/screens/consent/consent_gate_screen.dart';
+
 void main() {
   setUp(() { SharedPreferences.setMockInitialValues({}); rootBundle.clear(); });
   test('all 30 offline WebP files are packaged, transparent and within budget', () async {
@@ -45,6 +47,22 @@ void main() {
     expect(PetitaPalette.fromSaved('esmeralda'), PetitaPalette.rosa);
     c.dispose(); restored.dispose();
   });
+  testWidgets('consent mascot follows the chosen appearance', (tester) async {
+    final c = PetitaAppearanceController();
+    await tester.pumpWidget(PetitaAppearanceScope(controller: c,
+      child: MaterialApp(home: ConsentGateScreen(onAccepted: () {}))));
+    await tester.pumpAndSettle();
+    final mascot = find.byKey(const Key('petita_consent_mascot'));
+    expect((tester.widget<Image>(mascot).image as AssetImage).assetName,
+      petitaAsset(PetitaPalette.rosa, PetitaPose.base, opening: true));
+    await c.select(PetitaPalette.oceano);
+    await tester.pumpAndSettle();
+    expect((tester.widget<Image>(mascot).image as AssetImage).assetName,
+      petitaAsset(PetitaPalette.oceano, PetitaPose.base, opening: true));
+    await tester.pumpWidget(const SizedBox());
+    c.dispose();
+  });
+
   testWidgets('opening and contextual portrait use independent resolutions and palettes', (tester) async {
     final c = PetitaAppearanceController();
     await tester.pumpWidget(PetitaAppearanceScope(controller: c,
