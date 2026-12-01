@@ -485,6 +485,18 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
             if (!runtime.auth.signedIn)
               SectionCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (widget.adminEntry && _mode == 'login')
+                    Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                      Container(width: 48, height: 48,
+                        decoration: BoxDecoration(color: const Color(0xFFF2E7FF), borderRadius: BorderRadius.circular(18)),
+                        child: const Icon(Icons.lock_outline, color: Color(0xFF7133B6), size: 28)),
+                      const SizedBox(width: 12),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text('Entrar', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+                        const Text('Acesse sua conta para continuar', style: TextStyle(color: Color(0xFF6F617F), fontSize: 13)),
+                      ])),
+                    ])
+                  else ...[
                   Text(
                     _mode == 'signup' ? (widget.professional ? 'Etapa 1 de 2 • Criar conta profissional' : 'Crie sua conta') : _mode == 'reset' ? 'Recupere sua senha' : 'Entre na sua conta',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
@@ -495,6 +507,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                       : _mode == 'reset'
                           ? 'Informe o e-mail da sua conta para receber um código de recuperação.'
                           : (widget.professional ? (widget.adminEntry ? 'Use sua conta Google ou seu e-mail. O acesso administrativo depende de habilitação institucional.' : 'Use sua conta Google ou seu e-mail. O acesso à equipe depende da aprovação institucional.') : 'Use o e-mail e a senha da sua conta online. Seu plano salvo neste aparelho continua disponível.')),
+                  ],
                   if (widget.professional && _mode == 'login') ...[
                     const SizedBox(height: 12),
                     if (_googleAvailable)
@@ -594,6 +607,14 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                     OutlinedButton.icon(onPressed: _busy ? null : () => _switchMode('signup'),
                         icon: const Icon(Icons.person_add_outlined),
                         label: const Text('Criar conta')),
+                    if (widget.adminEntry) ...[
+                      const SizedBox(height: 14),
+                      const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Icon(Icons.verified_user_outlined, size: 18, color: Color(0xFF6F617F)),
+                        SizedBox(width: 8),
+                        Expanded(child: Text('Acesso administrativo restrito a pessoas autorizadas pela instituição.', style: TextStyle(fontSize: 12, color: Color(0xFF6F617F)))),
+                      ]),
+                    ],
                   ] else ...[
                     if (!_resetRequested)
                       _button('Enviar código de recuperação', () async {
