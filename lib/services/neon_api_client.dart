@@ -208,6 +208,13 @@ class NeonApiClient {
       _request('POST', '/api/professional/profile', body: {});
   Future<List<Map<String, dynamic>>> listMyProfessionalRequests() =>
       _request('GET', '/api/team/my-requests');
+  Future<List<Map<String, dynamic>>> listLocalAdminCandidates() =>
+      _request('GET', '/api/admin/local-admins');
+
+  Future<List<Map<String, dynamic>>> setLocalAdmin(String profileId, bool enabled) =>
+      _request('POST', '/api/admin/local-admins',
+          body: {'profile_id': _id(profileId), 'enabled': enabled});
+
   Future<List<Map<String, dynamic>>> listProfessionalApprovals() =>
       _request('GET', '/api/admin/professional-approvals');
   Future<List<Map<String, dynamic>>> enrollProfile() =>
