@@ -1132,16 +1132,33 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  Widget _buildDateCard(BirthPlanQuestion q) {
-    final due = _calculatedDpp;
-    final palette = PetitaAppearanceScope.paletteOf(context);
-    final supportStyle = TextButton.styleFrom(
+  Widget _buildQuestionSupport({required String voiceLabel, required bool hasExplanation}) {
+    final style = TextButton.styleFrom(
       foregroundColor: const Color(0xFF6F617F),
       textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
       minimumSize: const Size(0, 44),
       tapTargetSize: MaterialTapTargetSize.padded,
     );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Divider(height: 14),
+      Wrap(key: const Key('petita_question_support'), alignment: WrapAlignment.center,
+        spacing: 4, runSpacing: 0, children: [
+          TextButton.icon(key: const Key('petita_voice_button'), onPressed: _toggleQuestionVoice,
+            style: style,
+            icon: Icon(_readingVoice ? Icons.stop_circle_outlined : Icons.volume_up_outlined, size: 15),
+            label: Text(_readingVoice ? 'Parar leitura' : voiceLabel)),
+          if (hasExplanation)
+            TextButton.icon(onPressed: () => setState(() => _showCardExplanation = !_showCardExplanation),
+              style: style, icon: const Icon(Icons.lightbulb_outline, size: 15),
+              label: Text(_showCardExplanation ? 'Ocultar explicação' : 'Quero entender melhor')),
+        ]),
+    ]);
+  }
+
+  Widget _buildDateCard(BirthPlanQuestion q) {
+    final due = _calculatedDpp;
+    final palette = PetitaAppearanceScope.paletteOf(context);
     return _buildAdaptivePanel(
       section: _displayWording(q.section),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1157,10 +1174,6 @@ class _ChatScreenState extends State<ChatScreen> {
             : 'Com essa data, posso calcular uma previsão para o nascimento do seu bebê. Digite o primeiro dia do último período menstrual. Se não tiver certeza, use a DPP do pré-natal.',
             style: const TextStyle(height: 1.4, color: AppColors.textPrimary)),
           const SizedBox(height: 14),
-          OutlinedButton.icon(key: const Key('petita_voice_button'), onPressed: _toggleQuestionVoice,
-            icon: Icon(_readingVoice ? Icons.stop_circle_outlined : Icons.volume_up_outlined),
-            label: Text(_readingVoice ? 'Parar leitura' : 'Ouvir pergunta', textAlign: TextAlign.center)),
-          const SizedBox(height: 10),
           OutlinedButton(onPressed: () => _changeDateMode(!_useKnownDpp),
             child: Text(_useKnownDpp ? 'Calcular pela última menstruação' : 'Já sei minha DPP pelo pré-natal', textAlign: TextAlign.center)),
           TextButton(onPressed: () => _deferCurrentQuestion(unknownDate: true),
@@ -1173,13 +1186,20 @@ class _ChatScreenState extends State<ChatScreen> {
           TweenAnimationBuilder<double>(
             key: ValueKey('petita_due_reveal_$due'),
             tween: Tween(begin: 0.0, end: 1.0),
-            duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 650),
-            curve: Curves.easeOutCubic,
-            builder: (context, value, child) => Opacity(
-              opacity: value,
-              child: Transform.translate(offset: Offset(0, 8 * (1 - value)),
-                child: Transform.scale(scale: .97 + .03 * value, child: child)),
-            ),
+            duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 1900),
+            builder: (context, value, child) {
+              // Hold briefly while the keyboard closes, then reveal the actual
+              // date with a deliberate, perceptible motion (no changing digits).
+              final progress = ((value - .20) / .65).clamp(0.0, 1.0).toDouble();
+              final entrance = Curves.easeOutCubic.transform(progress);
+              return Stack(alignment: Alignment.center, children: [
+                Opacity(opacity: 1 - entrance,
+                  child: Icon(Icons.calendar_month_outlined, color: palette.confirm, size: 34)),
+                Opacity(opacity: entrance,
+                  child: Transform.translate(offset: Offset(0, 18 * (1 - entrance)),
+                    child: Transform.scale(scale: .82 + .18 * entrance, child: child))),
+              ]);
+            },
             child: Semantics(liveRegion: true, child: Container(
               padding: const EdgeInsets.all(15),
               decoration: BoxDecoration(color: palette.soft, borderRadius: BorderRadius.circular(16)),
@@ -1205,16 +1225,7 @@ class _ChatScreenState extends State<ChatScreen> {
         if (_showCardExplanation) const Padding(
           padding: EdgeInsets.symmetric(vertical: 10),
           child: Text('A DUM é o primeiro dia da última menstruação. Somamos 280 dias para estimar a DPP. Ciclos irregulares ou uma DUM incerta podem alterar a estimativa. Use a DPP definida pelo pré-natal quando disponível.')),
-        const Divider(height: 14),
-        Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 0, children: [
-          if (due != null)
-            TextButton.icon(onPressed: _toggleQuestionVoice, style: supportStyle,
-              icon: Icon(_readingVoice ? Icons.stop_circle_outlined : Icons.volume_up_outlined, size: 16),
-              label: Text(_readingVoice ? 'Parar leitura' : 'Ouvir previsão')),
-          TextButton.icon(onPressed: () => setState(() => _showCardExplanation = !_showCardExplanation),
-            style: supportStyle, icon: const Icon(Icons.lightbulb_outline, size: 16),
-            label: Text(_showCardExplanation ? 'Ocultar explicação' : 'Quero entender melhor')),
-        ]),
+        _buildQuestionSupport(voiceLabel: due == null ? 'Ouvir pergunta' : 'Ouvir previsão', hasExplanation: true),
       ]),
     );
   }
@@ -1307,21 +1318,6 @@ class _ChatScreenState extends State<ChatScreen> {
                 color: AppColors.petDarkBlue,
               )),
           const SizedBox(height: 14),
-          OutlinedButton.icon(
-            key: const Key('petita_voice_button'),
-            onPressed: _toggleQuestionVoice,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(0, 48),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            ),
-            icon: Icon(_readingVoice ? Icons.stop_circle_outlined : Icons.volume_up_outlined),
-            label: Text(
-              _readingVoice ? 'Parar leitura' : 'Ouvir pergunta e alternativas',
-              textAlign: TextAlign.center,
-              softWrap: true,
-            ),
-          ),
-          const SizedBox(height: 16),
           ...options.map((option) {
             final isSelected = (q.multiple && _multiSelection.contains(option)) ||
                 (option == 'Escrever minha resposta' && _writingModeSelected);
@@ -1363,26 +1359,11 @@ class _ChatScreenState extends State<ChatScreen> {
                 ),
               ),
             ),
-          if (explanation != null) ...[
-            TextButton.icon(
-              onPressed: () => setState(
-                  () => _showCardExplanation = !_showCardExplanation),
-              icon: const Icon(Icons.lightbulb_outline),
-              label: Text(
-                _showCardExplanation ? 'Ocultar explicação' : 'Quero entender melhor',
-                textAlign: TextAlign.center,
-              ),
-            ),
-            if (_showCardExplanation)
-              Semantics(
-                liveRegion: true,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(explanation,
-                      style: const TextStyle(height: 1.4)),
-                ),
-              ),
-          ],
+          if (explanation != null && _showCardExplanation)
+            Semantics(liveRegion: true, child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(explanation, style: const TextStyle(height: 1.4)),
+            )),
           if (_canDeferCurrentQuestion) ...[
             const Divider(height: 24),
             OutlinedButton.icon(
@@ -1402,6 +1383,7 @@ class _ChatScreenState extends State<ChatScreen> {
               style: TextStyle(fontSize: 12.5, color: AppColors.textPrimary),
             ),
           ],
+          _buildQuestionSupport(voiceLabel: 'Ouvir pergunta', hasExplanation: explanation != null),
         ],
       ),
     );
