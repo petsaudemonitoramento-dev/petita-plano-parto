@@ -783,7 +783,9 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                       Text('Solicitação ${_units.where((u) => u['code'] == request['ubs_code']).map((u) => u['name']).firstOrNull ?? request['ubs_code']}: ${switch (request['status']) {'pending' => 'Em análise', 'approved' => 'Aprovada', 'rejected' => 'Recusada', 'revoked' => 'Revogada', _ => 'Situação indisponível'}}'),
                   ])),
             ],
-            if (widget.professional && runtime.auth.signedIn && (widget.adminEntry ? _profile?['role'] == 'admin' : ['admin','ubs_team','professional_pending'].contains(_profile?['role'])))
+            if (widget.professional && runtime.auth.signedIn &&
+                ((widget.adminEntry && _profile?['role'] == 'admin') ||
+                 (!widget.adminEntry && ['admin', 'ubs_team', 'professional_pending'].contains(_profile?['role']))))
               _button(_profile?['role'] == 'admin' ? 'Abrir administração' : _profile?['role'] == 'ubs_team' ? 'Abrir painel da equipe' : 'Escolher minha UBS', () async {
                 await _openDestination();
               }),
