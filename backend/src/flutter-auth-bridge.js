@@ -22,7 +22,7 @@ async function localProxy(action,body){
 globalThis.petitaNeonAuthCall=async(action,payload)=>{
  try {
   const {url,body={}}=JSON.parse(payload);
-  if(action==='googleAvailable')return ok({enabled:!!googleOptions(location.origin,{mode:'login',area:'ubs'})});
+  if(action==='googleAvailable')return ok({enabled:!!googleOptions(location.origin,{area:'ubs'})});
   if(action==='google'){
    const options=googleOptions(location.origin,body);
    if(!options)return error(403);

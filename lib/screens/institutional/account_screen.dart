@@ -492,22 +492,34 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                       ? (widget.professional ? (widget.adminEntry ? 'Crie sua identidade de acesso. A habilitação administrativa será realizada separadamente pela instituição.' : 'Crie sua conta profissional e escolha a UBS onde atua. A administração precisa aprovar sua solicitação.') : 'Crie uma conta para guardar uma cópia online do seu plano e enviar dúvidas à UBS. É opcional e precisa de internet.')
                       : _mode == 'reset'
                           ? 'Informe o e-mail da sua conta para receber um código de recuperação.'
-                          : (widget.professional ? 'Entre com seu e-mail e senha. O acesso à equipe depende da aprovação institucional.' : 'Use o e-mail e a senha da sua conta online. Seu plano salvo neste aparelho continua disponível.')),
-                  if (widget.professional && _mode != 'reset') ...[
+                          : (widget.professional ? (widget.adminEntry ? 'Use sua conta Google ou seu e-mail. O acesso administrativo depende de habilitação institucional.' : 'Use sua conta Google ou seu e-mail. O acesso à equipe depende da aprovação institucional.') : 'Use o e-mail e a senha da sua conta online. Seu plano salvo neste aparelho continua disponível.')),
+                  if (widget.professional && _mode == 'login') ...[
                     const SizedBox(height: 12),
                     if (_googleAvailable)
                       OutlinedButton.icon(
                         key: const Key('petita_google_auth'),
-                        icon: const Icon(Icons.account_circle_outlined),
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: const Color(0xFF202124),
+                          minimumSize: const Size.fromHeight(58),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          side: const BorderSide(color: Color(0xFFDADCE0)),
+                        ),
+                        icon: const Text('G', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Color(0xFF4285F4))),
                         onPressed: _busy ? null : () => _run(() async {
-                          await runtime.auth.startGoogle(signup: _mode == 'signup', admin: widget.adminEntry);
+                          await runtime.auth.startGoogle(admin: widget.adminEntry);
                         }),
-                        label: Text(_mode == 'signup' ? 'Criar conta com Google' : 'Entrar com Google'),
+                        label: const Text('Entrar com Google', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                       )
                     else
                       const Text('A opção Google será disponibilizada neste ambiente após a validação. Por enquanto, use e-mail e senha.'),
-                    const SizedBox(height: 8),
-                    const Divider(),
+                    if (_googleAvailable) ...[
+                      const SizedBox(height: 8),
+                      const Text('Já tem conta? Entre. Se for seu primeiro acesso, crie sua conta pelo Google.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                      const SizedBox(height: 14),
+                      const Row(children: [Expanded(child: Divider()), Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text('ou entre com e-mail')), Expanded(child: Divider())]),
+                    ],
                   ],
                   if (_localPrefill && _mode == 'signup') ...[
                     const SizedBox(height: 12),

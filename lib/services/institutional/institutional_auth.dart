@@ -32,14 +32,13 @@ class InstitutionalAuth extends ChangeNotifier {
     } catch (_) { return false; }
   }
 
-  Future<void> startGoogle({required bool signup, required bool admin}) async {
+  Future<void> startGoogle({required bool admin}) async {
     if (!kIsWeb) throw const InstitutionalAuthException(503);
     final generation = ++_generation;
     locallySignedOut = true;
     user = null;
     notifyListeners();
     final result = await transport.call('google', {
-      'mode': signup ? 'signup' : 'login',
       'area': admin ? 'admin' : 'ubs',
     });
     if (generation != _generation || result['redirecting'] != true) {
