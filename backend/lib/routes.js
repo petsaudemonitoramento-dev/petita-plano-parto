@@ -78,6 +78,10 @@ export function route(method, path, body = {}) {
   if (method === 'GET' && path === '/api/admin/professional-approvals') { noBody(body); return q('select * from petita.list_professional_approvals()'); }
   if (method === 'POST' && path === '/api/profile') { noBody(body); return {...q('select petita.ensure_patient_profile() as id'), enrollment:true}; }
   if (method === 'GET' && path === '/api/me') { noBody(body); return q('select id,display_name,role,ubs_code,petita.admin_scope() as admin_scope,petita.admin_ubs() as admin_ubs from petita.profiles where id=petita_private.actor_id()'); }
+  if (method === 'GET' && path === '/api/admin/global-admins') { noBody(body); return q('select * from petita.list_global_admins()'); }
+  if (method === 'POST' && path === '/api/admin/global-admins') {
+    only(body,['profile_id']); return q('select petita.promote_global_admin($1::uuid) as result',[uuid(body.profile_id)]);
+  }
   if (method === 'GET' && path === '/api/admin/local-admins') { noBody(body); return q('select * from petita.list_admin_candidates()'); }
   if (method === 'POST' && path === '/api/admin/local-admins') {
     only(body,['profile_id','enabled']); if(typeof body.enabled!=='boolean') invalid();
