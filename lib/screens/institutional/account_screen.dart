@@ -33,6 +33,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
   InstitutionalRuntime? get _runtime =>
       widget.runtime ?? InstitutionalRuntime.instance;
   Map<String, dynamic>? _profile;
+  bool get _canAdmin => _profile?['role'] == 'admin' || _profile?['admin_scope'] == 'local';
   List<Map<String, dynamic>> _plans = [], _units = [], _requests = [];
   bool _busy = false, _googleAvailable = false;
   bool _showPassword = false;
@@ -274,9 +275,9 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
   Future<void> _openDestination() async {
     if (!mounted || _runtime?.auth.signedIn != true) return;
     final role = _profile?['role'];
-    if (widget.adminEntry && role != 'admin') return;
+    if (widget.adminEntry && !_canAdmin) return;
     if (role == 'admin' || role == 'ubs_team' || role == 'professional_pending') {
-      Navigator.pushNamedAndRemoveUntil(context, role == 'admin' ? AppRoutes.admin : AppRoutes.ubs, (route) => route.isFirst);
+      Navigator.pushNamedAndRemoveUntil(context, (role == 'admin' || (widget.adminEntry && _canAdmin)) ? AppRoutes.admin : AppRoutes.ubs, (route) => route.isFirst);
     } else if (role == 'patient' && !widget.professional) {
       await _enterConversation();
     }
@@ -643,9 +644,9 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                   const Text('Ainda não foi possível confirmar seu perfil.'),
                   _button('Tentar carregar perfil novamente', () async { await _load(); if (!_manage) await _openDestination(); }),
                 ] else if (widget.professional) ...[
-                  Text(_profile?['role'] == 'admin' ? 'Administração PET Saúde' : _profile?['role'] == 'ubs_team' ? 'Equipe UBS' : _profile?['role'] == 'professional_pending' ? (widget.adminEntry ? 'Acesso administrativo ainda não habilitado' : 'Etapa 2 de 2 • Solicitar acesso à UBS') : 'Esta conta é de gestante', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                  Text(_profile?['role'] == 'admin' ? 'Administração geral' : widget.adminEntry && _canAdmin ? 'Administração da UBS' : _profile?['role'] == 'ubs_team' ? 'Equipe UBS' : _profile?['role'] == 'professional_pending' ? (widget.adminEntry ? 'Acesso administrativo ainda não habilitado' : 'Etapa 2 de 2 • Solicitar acesso à UBS') : 'Esta conta é de gestante', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
                   const SizedBox(height: 8),
-                  Text(widget.adminEntry && _profile?['role'] != 'admin' ? 'Sua conta não possui permissão administrativa. Solicite à coordenação do PET Saúde a habilitação institucional desta identidade. Entrar com Google não libera permissões.' : _profile?['role'] == 'patient' ? 'Use uma conta profissional com outro e-mail.' : 'Sua conta está conectada. Consulte as informações e opções no ícone do cabeçalho.'),
+                  Text(widget.adminEntry && !_canAdmin ? 'Sua conta não possui permissão administrativa. Solicite à coordenação do PET Saúde a habilitação institucional desta identidade. Entrar com Google não libera permissões.' : _profile?['role'] == 'patient' ? 'Use uma conta profissional com outro e-mail.' : 'Sua conta está conectada. Consulte as informações e opções no ícone do cabeçalho.'),
                   if (_manage) ...[
                     const SizedBox(height: 12),
                     const Text('Para alterar o nome ou e-mail institucional, solicite a atualização à administração.'),
@@ -804,9 +805,9 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                   ])),
             ],
             if (widget.professional && runtime.auth.signedIn &&
-                ((widget.adminEntry && _profile?['role'] == 'admin') ||
+                ((widget.adminEntry && _canAdmin) ||
                  (!widget.adminEntry && ['admin', 'ubs_team', 'professional_pending'].contains(_profile?['role']))))
-              _button(_profile?['role'] == 'admin' ? 'Abrir administração' : _profile?['role'] == 'ubs_team' ? 'Abrir painel da equipe' : 'Escolher minha UBS', () async {
+              _button((widget.adminEntry && _canAdmin) || _profile?['role'] == 'admin' ? 'Abrir administração' : _profile?['role'] == 'ubs_team' ? 'Abrir painel da equipe' : 'Escolher minha UBS', () async {
                 await _openDestination();
               }),
           ],
