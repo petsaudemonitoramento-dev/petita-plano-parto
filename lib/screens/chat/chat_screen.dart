@@ -818,7 +818,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (option == 'Escrever minha resposta' && _currentQuestion >= 0) {
       if (_writingModeSelected) {
         _inputFocusNode.unfocus();
-        _controller.clear();
+        // Keep the unsent draft for reactivation on this question only.
         setState(() {
           _writingModeSelected = false;
           _textInputEnabled = false;
@@ -1033,6 +1033,8 @@ class _ChatScreenState extends State<ChatScreen> {
       final q = _questions[_currentQuestion];
       if (!await confirmLocalChange(context, () => _storage.deferQuestionForConsultation(q.id))) return;
       if (!mounted) return;
+      _controller.clear();
+      _inputFocusNode.unfocus();
       setState(() {
         _messages.add(ChatMessage(
           text: 'Vou conversar sobre esta pergunta na próxima consulta.',
