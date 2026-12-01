@@ -1134,6 +1134,14 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildDateCard(BirthPlanQuestion q) {
     final due = _calculatedDpp;
+    final palette = PetitaAppearanceScope.paletteOf(context);
+    final supportStyle = TextButton.styleFrom(
+      foregroundColor: const Color(0xFF6F617F),
+      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+      minimumSize: const Size(0, 44),
+      tapTargetSize: MaterialTapTargetSize.padded,
+    );
     return _buildAdaptivePanel(
       section: _displayWording(q.section),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -1162,19 +1170,30 @@ class _ChatScreenState extends State<ChatScreen> {
           const SizedBox(height: 8),
           Text('Pela data da sua última menstruação ($_enteredDum), a previsão para a chegada do seu bebê é:', style: const TextStyle(height: 1.4)),
           const SizedBox(height: 12),
-          Semantics(liveRegion: true, child: Container(
-            padding: const EdgeInsets.all(15),
-            decoration: BoxDecoration(color: AppColors.softPink, borderRadius: BorderRadius.circular(16)),
-            child: Column(children: [
-              Text(due, key: const Key('petita_calculated_dpp'), style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w800, color: AppColors.petDarkBlue), textAlign: TextAlign.center),
-              const Text('Data provável do parto', textAlign: TextAlign.center),
-            ]),
-          )),
+          TweenAnimationBuilder<double>(
+            key: ValueKey('petita_due_reveal_$due'),
+            tween: Tween(begin: 0.0, end: 1.0),
+            duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 650),
+            curve: Curves.easeOutCubic,
+            builder: (context, value, child) => Opacity(
+              opacity: value,
+              child: Transform.translate(offset: Offset(0, 8 * (1 - value)),
+                child: Transform.scale(scale: .97 + .03 * value, child: child)),
+            ),
+            child: Semantics(liveRegion: true, child: Container(
+              padding: const EdgeInsets.all(15),
+              decoration: BoxDecoration(color: palette.soft, borderRadius: BorderRadius.circular(16)),
+              child: Column(children: [
+                Text(due, key: const Key('petita_calculated_dpp'), style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, color: palette.confirm), textAlign: TextAlign.center),
+                const Text('Data provável do parto', textAlign: TextAlign.center),
+              ]),
+            )),
+          ),
           const SizedBox(height: 10),
           const Text('Essa é uma estimativa, não uma data garantida. Confirme com sua equipe de pré-natal.', style: TextStyle(height: 1.4, color: AppColors.textPrimary)),
           const SizedBox(height: 14),
           FilledButton(onPressed: _confirmCalculatedDpp,
-            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC23880)),
+            style: FilledButton.styleFrom(backgroundColor: palette.confirm),
             child: const Text('Confirmar e continuar', textAlign: TextAlign.center)),
           TextButton(onPressed: () {
             final previous = _enteredDum;
@@ -1182,13 +1201,20 @@ class _ChatScreenState extends State<ChatScreen> {
             if (previous != null) _controller.text = previous;
           }, child: const Text('Corrigir a data informada', textAlign: TextAlign.center)),
           TextButton(onPressed: () => _changeDateMode(true), child: const Text('Usar DPP do pré-natal', textAlign: TextAlign.center)),
-          TextButton(onPressed: _toggleQuestionVoice, child: Text(_readingVoice ? 'Parar leitura' : 'Ouvir previsão')),
         ],
         if (_showCardExplanation) const Padding(
           padding: EdgeInsets.symmetric(vertical: 10),
           child: Text('A DUM é o primeiro dia da última menstruação. Somamos 280 dias para estimar a DPP. Ciclos irregulares ou uma DUM incerta podem alterar a estimativa. Use a DPP definida pelo pré-natal quando disponível.')),
-        TextButton.icon(onPressed: () => setState(() => _showCardExplanation = !_showCardExplanation),
-          icon: const Icon(Icons.lightbulb_outline), label: Text(_showCardExplanation ? 'Ocultar explicação' : 'Quero entender melhor')),
+        const Divider(height: 14),
+        Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 0, children: [
+          if (due != null)
+            TextButton.icon(onPressed: _toggleQuestionVoice, style: supportStyle,
+              icon: Icon(_readingVoice ? Icons.stop_circle_outlined : Icons.volume_up_outlined, size: 16),
+              label: Text(_readingVoice ? 'Parar leitura' : 'Ouvir previsão')),
+          TextButton.icon(onPressed: () => setState(() => _showCardExplanation = !_showCardExplanation),
+            style: supportStyle, icon: const Icon(Icons.lightbulb_outline, size: 16),
+            label: Text(_showCardExplanation ? 'Ocultar explicação' : 'Quero entender melhor')),
+        ]),
       ]),
     );
   }
