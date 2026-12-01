@@ -134,11 +134,23 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
       });
     }
     if (subject == null) return;
-    if (_profile == null) {
-      if (widget.professional) { await runtime.api.enrollProfessionalProfile(); }
-      else { await runtime.api.enrollProfile(); }
+    List<Map<String, dynamic>> rows;
+    if (widget.adminEntry) {
+      // Existing local/global profiles must never be enrolled as new global admins.
+      try {
+        rows = await runtime.api.loadProfile();
+      } on NeonApiException catch (e) {
+        if (e.status != 403) rethrow;
+        await runtime.api.enrollAdminCandidate();
+        rows = await runtime.api.loadProfile();
+      }
+    } else {
+      if (_profile == null) {
+        if (widget.professional) { await runtime.api.enrollProfessionalProfile(); }
+        else { await runtime.api.enrollProfile(); }
+      }
+      rows = await runtime.api.loadProfile();
     }
-    final rows = await runtime.api.loadProfile();
     if (!mounted || runtime.auth.subject != subject) return;
     setState(() => _profile = rows.single);
     if (rows.single['role'] != 'patient' || widget.professional) return;
@@ -644,9 +656,9 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                   const Text('Ainda não foi possível confirmar seu perfil.'),
                   _button('Tentar carregar perfil novamente', () async { await _load(); if (!_manage) await _openDestination(); }),
                 ] else if (widget.professional) ...[
-                  Text(_profile?['role'] == 'admin' ? 'Administração geral' : widget.adminEntry && _canAdmin ? 'Administração da UBS' : _profile?['role'] == 'ubs_team' ? 'Equipe UBS' : _profile?['role'] == 'professional_pending' ? (widget.adminEntry ? 'Acesso administrativo ainda não habilitado' : 'Etapa 2 de 2 • Solicitar acesso à UBS') : 'Esta conta é de gestante', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                  Text(_profile?['role'] == 'admin_pending' ? 'Solicitação administrativa em análise' : _profile?['role'] == 'admin' ? 'Administração geral' : widget.adminEntry && _canAdmin ? 'Administração da UBS' : _profile?['role'] == 'ubs_team' ? 'Equipe UBS' : _profile?['role'] == 'professional_pending' ? (widget.adminEntry ? 'Acesso administrativo ainda não habilitado' : 'Etapa 2 de 2 • Solicitar acesso à UBS') : 'Esta conta é de gestante', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
                   const SizedBox(height: 8),
-                  Text(widget.adminEntry && !_canAdmin ? 'Sua conta não possui permissão administrativa. Solicite à coordenação do PET Saúde a habilitação institucional desta identidade. Entrar com Google não libera permissões.' : _profile?['role'] == 'patient' ? 'Use uma conta profissional com outro e-mail.' : 'Sua conta está conectada. Consulte as informações e opções no ícone do cabeçalho.'),
+                  Text(_profile?['role'] == 'admin_pending' ? 'Sua solicitação de administração geral foi registrada. Apenas um administrador geral autorizado pode aprová-la. Use Atualizar para consultar a situação.' : widget.adminEntry && !_canAdmin ? 'Sua conta não possui permissão administrativa. Solicite à coordenação do PET Saúde a habilitação institucional desta identidade. Entrar com Google não libera permissões.' : _profile?['role'] == 'patient' ? 'Use uma conta profissional com outro e-mail.' : 'Sua conta está conectada. Consulte as informações e opções no ícone do cabeçalho.'),
                   if (_manage) ...[
                     const SizedBox(height: 12),
                     const Text('Para alterar o nome ou e-mail institucional, solicite a atualização à administração.'),
