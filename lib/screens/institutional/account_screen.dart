@@ -35,6 +35,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
   Map<String, dynamic>? _profile;
   List<Map<String, dynamic>> _plans = [], _units = [], _requests = [];
   bool _busy = false, _googleAvailable = false;
+  bool _showPassword = false;
   String _mode = 'login';
   bool _routeRead = false, _resetRequested = false;
   bool _manage = false, _autoEnter = false;
@@ -80,6 +81,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
     setState(() {
       _mode = mode;
       _resetRequested = false;
+      _showPassword = false;
       _message = null;
       _password.clear();
       _otp.clear();
@@ -484,7 +486,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
               SectionCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Text(
-                    _mode == 'signup' ? (widget.professional ? 'Etapa 1 de 2 • Criar conta profissional' : 'Crie sua conta') : _mode == 'reset' ? 'Recupere sua senha' : 'Entre na sua conta',
+                    _mode == 'signup' ? (widget.professional ? 'Etapa 1 de 2 • Criar conta profissional' : 'Crie sua conta') : _mode == 'reset' ? 'Recupere sua senha' : 'Entrar',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
@@ -506,19 +508,17 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                           side: const BorderSide(color: Color(0xFFDADCE0)),
                         ),
-                        icon: const Text('G', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: Color(0xFF4285F4))),
+                        icon: const SizedBox(width: 22, height: 22, child: CustomPaint(painter: _GoogleMark())),
                         onPressed: _busy ? null : () => _run(() async {
                           await runtime.auth.startGoogle(admin: widget.adminEntry);
                         }),
-                        label: const Text('Entrar com Google', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                        label: const Text('Continuar com Google', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
                       )
                     else
                       const Text('A opção Google será disponibilizada neste ambiente após a validação. Por enquanto, use e-mail e senha.'),
                     if (_googleAvailable) ...[
-                      const SizedBox(height: 8),
-                      const Text('Já tem conta? Entre. Se for seu primeiro acesso, crie sua conta pelo Google.', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
                       const SizedBox(height: 14),
-                      const Row(children: [Expanded(child: Divider()), Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text('ou entre com e-mail')), Expanded(child: Divider())]),
+                      const Row(children: [Expanded(child: Divider()), Padding(padding: EdgeInsets.symmetric(horizontal: 8), child: Text('ou entre com e-mail e senha', style: TextStyle(fontSize: 12))), Expanded(child: Divider())]),
                     ],
                   ],
                   if (_localPrefill && _mode == 'signup') ...[
@@ -532,7 +532,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                     const SizedBox(height: 12),
                   ],
                   TextField(controller: _email, keyboardType: TextInputType.emailAddress,
-                      autocorrect: false, decoration: const InputDecoration(labelText: 'E-mail')),
+                      autocorrect: false, decoration: const InputDecoration(labelText: 'E-mail', hintText: 'Digite seu e-mail', prefixIcon: Icon(Icons.mail_outline))),
                   if (_mode != 'reset' || _resetRequested) ...[
                     const SizedBox(height: 12),
                     if (_mode == 'reset') ...[
@@ -541,10 +541,17 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                           decoration: const InputDecoration(labelText: 'Código recebido por e-mail')),
                       const SizedBox(height: 12),
                     ],
-                    TextField(controller: _password, obscureText: true,
+                    TextField(controller: _password, obscureText: !_showPassword,
                         enableSuggestions: false, autocorrect: false,
                         decoration: InputDecoration(
                           labelText: _mode == 'reset' ? 'Nova senha' : 'Senha',
+                          hintText: 'Digite sua senha',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            tooltip: _showPassword ? 'Ocultar senha' : 'Mostrar senha',
+                            onPressed: _busy ? null : () => setState(() => _showPassword = !_showPassword),
+                            icon: Icon(_showPassword ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+                          ),
                           helperText: _mode == 'signup' || _mode == 'reset' ? 'Use pelo menos 8 caracteres.' : null)),
                   ],
                   const SizedBox(height: 8),
@@ -572,6 +579,8 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                     TextButton(onPressed: _busy ? null : () => _switchMode('login'),
                         child: const Text('Já tenho uma conta')),
                   ] else if (_mode == 'login') ...[
+                    Align(alignment: Alignment.centerRight, child: TextButton(onPressed: _busy ? null : () => _switchMode('reset'),
+                        child: const Text('Esqueci minha senha'))),
                     _button('Entrar', () async {
                       if (!_validEmail() || _password.text.isEmpty) {
                         setState(() => _message = 'Informe seu e-mail e sua senha.');
@@ -580,11 +589,11 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                       await runtime.auth.login(_email.text, _password.text);
                       await _finishLogin();
                     }, success: 'Você entrou na sua conta.'),
-                    TextButton(onPressed: _busy ? null : () => _switchMode('reset'),
-                        child: const Text('Esqueci minha senha')),
+                    const SizedBox(height: 10),
                     const Divider(),
-                    OutlinedButton(onPressed: _busy ? null : () => _switchMode('signup'),
-                        child: const Text('Criar conta')),
+                    OutlinedButton.icon(onPressed: _busy ? null : () => _switchMode('signup'),
+                        icon: const Icon(Icons.person_add_outlined),
+                        label: const Text('Criar conta')),
                   ] else ...[
                     if (!_resetRequested)
                       _button('Enviar código de recuperação', () async {
@@ -781,4 +790,23 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
           ],
         ])));
   }
+}
+
+
+// Multicolour Google G, rendered locally without a network image or dependency.
+class _GoogleMark extends CustomPainter {
+  const _GoogleMark();
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.save();
+    canvas.scale(size.width / 18, size.height / 18);
+    void draw(Path path, int color) => canvas.drawPath(path, Paint()..color = Color(color));
+    draw(Path()..moveTo(17.64, 9.205)..cubicTo(17.64,8.567,17.583,7.953,17.476,7.364)..lineTo(9,7.364)..lineTo(9,10.845)..lineTo(13.844,10.845)..cubicTo(13.635,11.97,13.001,12.923,12.048,13.561)..lineTo(12.048,15.819)..lineTo(14.956,15.819)..cubicTo(16.658,14.252,17.64,11.945,17.64,9.205)..close(), 0xFF4285F4);
+    draw(Path()..moveTo(9,18)..cubicTo(11.43,18,13.467,17.194,14.956,15.819)..lineTo(12.048,13.561)..cubicTo(11.242,14.101,10.211,14.42,9,14.42)..cubicTo(6.656,14.42,4.672,12.837,3.964,10.71)..lineTo(0.958,10.71)..lineTo(0.958,13.041)..cubicTo(2.438,15.983,5.482,18,9,18)..close(), 0xFF34A853);
+    draw(Path()..moveTo(3.964,10.71)..cubicTo(3.784,10.17,3.682,9.593,3.682,9)..cubicTo(3.682,8.407,3.784,7.83,3.964,7.29)..lineTo(3.964,4.959)..lineTo(0.958,4.959)..cubicTo(0.349,6.174,0,7.548,0,9)..cubicTo(0,10.452,0.349,11.826,0.958,13.041)..lineTo(3.964,10.71)..close(), 0xFFFBBC05);
+    draw(Path()..moveTo(9,3.58)..cubicTo(10.322,3.58,11.508,4.034,12.441,4.926)..lineTo(15.023,2.344)..cubicTo(13.463,0.892,11.426,0,9,0)..cubicTo(5.482,0,2.438,2.017,0.958,4.959)..lineTo(3.964,7.29)..cubicTo(4.672,5.163,6.656,3.58,9,3.58)..close(), 0xFFEA4335);
+    canvas.restore();
+  }
+  @override
+  bool shouldRepaint(covariant _GoogleMark oldDelegate) => false;
 }
