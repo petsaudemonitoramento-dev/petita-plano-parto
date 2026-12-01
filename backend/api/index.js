@@ -2,6 +2,7 @@ import {webAuthProxy} from '../lib/web-auth-proxy.js';
 import {previewConfig} from '../lib/preview-config.js';
 import {identify} from '../lib/auth.js';
 import {execute} from '../lib/db.js';
+import {authorizedWorker,drainAccessMail} from '../lib/access-mail.js';
 import {route,problem,publicError} from '../lib/routes.js';
 const limit=16384;
 async function readBody(req) {
@@ -38,6 +39,11 @@ export default async function handler(req,res) {
     if(req.method==='OPTIONS') return res.status(204).end();
     if(!['GET','POST'].includes(req.method)) throw problem(405,'Método não permitido');
     const path=new URL(req.url,'https://petita.invalid').pathname;
+    if(path==='/api/internal/access-mail') {
+      if(req.method!=='GET')throw problem(405,'Método não permitido');
+      if(!authorizedWorker(req.headers.authorization,process.env.CRON_SECRET))throw problem(401,'Autenticação necessária');
+      return send(200,await drainAccessMail());
+    }
     if(path.startsWith('/api/petita-auth/')) return await webAuthProxy(req,res,path.slice('/api/petita-auth/'.length),await readBody(req));
     if(req.method==='GET' && path==='/api/auth-preview-config') return send(200,previewConfig(process.env,req.headers.host));
     if(req.method==='GET' && path==='/api/health') return send(200,{status:'ok',mode:'homologacao',database_checked:false});
