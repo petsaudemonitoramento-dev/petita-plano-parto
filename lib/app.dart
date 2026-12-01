@@ -1,3 +1,4 @@
+import 'widgets/petita_appearance.dart';
 import 'screens/institutional/account_screen.dart';
 import 'screens/institutional/area_screen.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +17,7 @@ class PlanoPartoPetSaudeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return PetitaAppearanceRoot(child: MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Plano de Parto PET Saúde',
       theme: AppTheme.light,
@@ -38,6 +39,6 @@ class PlanoPartoPetSaudeApp extends StatelessWidget {
         AppRoutes.admin: (_) => const InstitutionalAreaScreen(),
         AppRoutes.myQuestions: (_) => const ConsentRequiredScreen(child: InstitutionalAreaScreen(myQuestions:true)),
       },
-    );
+    ));
   }
 }

@@ -1,123 +1,121 @@
+import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'petita_appearance.dart';
 
-/// Anima a arte original da Petita, sem substituir o desenho.
+/// High-resolution opening artwork. Only a small vertical translation moves.
 class PetitaAnimatedMascot extends StatefulWidget {
   const PetitaAnimatedMascot({super.key, this.size = 180});
   final double size;
   @override
   State<PetitaAnimatedMascot> createState() => _PetitaAnimatedMascotState();
 }
-
 class _PetitaAnimatedMascotState extends State<PetitaAnimatedMascot>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _motion;
-  ui.Image? _art;
-
+  late final AnimationController _motion = AnimationController(
+    vsync: this, duration: const Duration(milliseconds: 5600));
   @override
-  void initState() {
-    super.initState();
-    _motion = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 5200),
-    )..repeat();
-    _loadArt();
-  }
-
-  Future<void> _loadArt() async {
-    final data = await rootBundle.load('assets/images/petita.png');
-    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
-    final frame = await codec.getNextFrame();
-    if (mounted) {
-      setState(() => _art = frame.image);
-    } else {
-      frame.image.dispose();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.of(context).disableAnimations || !TickerMode.of(context)) {
+      _motion.stop();
+      _motion.value = 0;
+    } else if (!_motion.isAnimating) {
+      _motion.repeat();
     }
-    codec.dispose();
   }
-
   @override
   void dispose() {
     _motion.dispose();
-    _art?.dispose();
     super.dispose();
   }
-
-  double _blink(double t, double center) {
-    final d = (t - center).abs();
-    return d < 0.022 ? math.sin((1 - d / 0.022) * math.pi / 2) : 0;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final reduced = MediaQuery.of(context).disableAnimations;
+    final palette = PetitaAppearanceScope.paletteOf(context);
     return SizedBox(
       width: widget.size + 32,
       height: widget.size + 34,
-      child: AnimatedBuilder(
-        animation: _motion,
-        builder: (context, _) {
-          final t = reduced ? 0.0 : _motion.value;
-          final blink = reduced ? 0.0 :
-              _blink(t, 0.42);
-          // A imagem original já contém ambas as mãos.
-          const stroke = 0.0;
-          return Stack(alignment: Alignment.center, children: [
-            Container(
-              width: widget.size + 14,
-              height: widget.size + 14,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(colors: [
-                  const Color(0xFFFFE5ED),
-                  const Color(0xFFFFF6F8).withAlpha((255 * 0.3).round()),
-                ]),
-              ),
-            ),
-            if (_art == null)
-              Image.asset('assets/images/petita.png',
-                  width: widget.size, height: widget.size, fit: BoxFit.contain)
-            else
-              CustomPaint(
-                size: Size(widget.size, widget.size),
-                painter: _PetitaMotionPainter(_art!, blink, stroke),
-              ),
-          ]);
-        },
-      ),
+      child: Stack(alignment: Alignment.center, children: [
+        Container(width: widget.size + 14, height: widget.size + 14,
+          decoration: BoxDecoration(shape: BoxShape.circle,
+            gradient: RadialGradient(colors: [palette.soft, palette.soft.withAlpha(75)]))),
+        AnimatedBuilder(animation: _motion,
+          child: Image.asset(petitaAsset(palette, PetitaPose.base, opening: true),
+            key: const Key('petita_opening_art'), width: widget.size, height: widget.size,
+            fit: BoxFit.contain, gaplessPlayback: true, filterQuality: FilterQuality.high,
+            semanticLabel: 'Petita, personagem do aplicativo',
+            errorBuilder: (_, __, ___) => Image.asset('assets/images/petita.png',
+              width: widget.size, height: widget.size, fit: BoxFit.contain)),
+          builder: (_, child) => Transform.translate(
+            offset: Offset(0, -widget.size * 0.009 * (1 - math.cos(_motion.value * 2 * math.pi)) / 2),
+            child: child)),
+      ]),
     );
   }
 }
 
-class _PetitaMotionPainter extends CustomPainter {
-  _PetitaMotionPainter(this.image, this.blink, this.stroke);
-  final ui.Image image;
-  final double blink;
-  final double stroke;
-
+/// Contextual 512 px poses. Blinking uses a short, local closed-eye frame;
+/// gesture/voice expressions are discrete poses, not articulated limb motion.
+class PetitaPortraitImage extends StatefulWidget {
+  const PetitaPortraitImage({super.key, required this.size, this.pose = PetitaPose.base, this.active = false});
+  final double size;
+  final PetitaPose pose;
+  final bool active;
   @override
-  void paint(Canvas canvas, Size size) {
-    final full = Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble());
-    canvas.drawImageRect(image, full, Offset.zero & size, Paint()..filterQuality = FilterQuality.high);
-
-    // O recorte sobreposto da mão foi removido para evitar duplicação.
-    // Uma animação articulada requer camadas reais.
-    // Pálpebras no próprio visor; aparecem apenas durante a piscada.
-    if (blink > 0.015) {
-      final face = Paint()..color = const Color(0xFF25191F).withAlpha((255 * (blink * 0.98)).round());
-      for (final eye in [const Offset(0.367, 0.367), const Offset(0.593, 0.365)]) {
-        final center = Offset(size.width * eye.dx, size.height * eye.dy);
-        canvas.drawOval(Rect.fromCenter(
-          center: center,
-          width: size.width * 0.105,
-          height: size.height * 0.125 * blink,
-        ), face);
+  State<PetitaPortraitImage> createState() => _PetitaPortraitImageState();
+}
+class _PetitaPortraitImageState extends State<PetitaPortraitImage> {
+  Timer? _cycle, _reopen;
+  bool _closedEyes = false;
+  bool _allowMotion = false;
+  PetitaPalette? _palette;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _allowMotion = !MediaQuery.of(context).disableAnimations && TickerMode.of(context);
+    final palette = PetitaAppearanceScope.paletteOf(context);
+    if (_palette != palette) {
+      _palette = palette;
+      if (widget.active) {
+        // Decode only the two small frames needed for blinking.
+        precacheImage(AssetImage(petitaAsset(palette, PetitaPose.piscando)), context,
+          onError: (_, __) {});
       }
     }
+    _schedule();
   }
-
   @override
-  bool shouldRepaint(covariant _PetitaMotionPainter old) =>
-      old.blink != blink || old.stroke != stroke || old.image != image;
+  void didUpdateWidget(covariant PetitaPortraitImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pose != widget.pose || oldWidget.active != widget.active) _schedule();
+  }
+  void _schedule() {
+    _cycle?.cancel();
+    _reopen?.cancel();
+    _closedEyes = false;
+    if (!_allowMotion || !widget.active || widget.pose != PetitaPose.base) return;
+    _cycle = Timer.periodic(const Duration(milliseconds: 5200), (_) {
+      if (!mounted) return;
+      setState(() => _closedEyes = true);
+      _reopen = Timer(const Duration(milliseconds: 150), () {
+        if (mounted) setState(() => _closedEyes = false);
+      });
+    });
+  }
+  @override
+  void dispose() {
+    _cycle?.cancel();
+    _reopen?.cancel();
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) {
+    final palette = PetitaAppearanceScope.paletteOf(context);
+    final pose = _closedEyes ? PetitaPose.piscando : widget.pose;
+    return Image.asset(petitaAsset(palette, pose), width: widget.size, height: widget.size,
+      fit: BoxFit.contain, gaplessPlayback: true, excludeFromSemantics: true,
+      filterQuality: FilterQuality.medium,
+      errorBuilder: (_, __, ___) => Image.asset('assets/images/petita.png',
+        fit: BoxFit.contain, excludeFromSemantics: true));
+  }
 }

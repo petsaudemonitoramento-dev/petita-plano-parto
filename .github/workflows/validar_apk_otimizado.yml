@@ -44,6 +44,11 @@ jobs:
           python3 tool/prepare_homologation_platforms.py android
       - name: Analisar código
         run: bash tool/run_bounded_audit.sh release-analyze 180 flutter analyze --no-pub
+      - name: Conferir integridade dos recursos da mascote
+        run: python3 tool/verify_mascot_assets.py
+      - name: Instalar utilitários de validação PDF
+        if: matrix.variant == 'universal'
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
       - name: Testar funcionalidades originais
         if: matrix.variant == 'universal'
         run: bash tool/run_bounded_audit.sh ci-tests 480 flutter test --no-pub

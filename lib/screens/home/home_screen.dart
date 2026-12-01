@@ -4,6 +4,7 @@ import '../../config/app_info.dart';
 import '../../config/app_routes.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/petita_animated_mascot.dart';
+import '../../widgets/petita_appearance.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -46,6 +47,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final appearance = PetitaAppearanceScope.of(context);
+    final palette = appearance?.value ?? PetitaPalette.rosa;
     return Scaffold(
       backgroundColor: const Color(0xFFF9F6FF),
       body: SafeArea(child: Center(child: ConstrainedBox(
@@ -69,8 +72,8 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 14),
             Container(
               decoration: BoxDecoration(
-                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-                  colors: [Color(0xFF6332AB), Color(0xFF9B4DE0), Color(0xFFF268AA)]),
+                gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+                  colors: palette.heroColors),
                 borderRadius: BorderRadius.circular(34),
                 boxShadow: [BoxShadow(color: const Color(0xFF8C46C9).withAlpha((255 * 0.27).round()),
                   blurRadius: 32, offset: const Offset(0, 15))],
@@ -121,6 +124,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ]),
             ),
+            const SizedBox(height: 12),
+            if (appearance != null) const PetitaPalettePicker(),
             const SizedBox(height: 18),
             _HomeAction(
               icon: Icons.account_circle_outlined,

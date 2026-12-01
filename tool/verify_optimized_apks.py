@@ -44,7 +44,17 @@ assert baseline_assets and 'data/birth_plan_flow.json' in baseline_assets
 baseline_size = a.baseline.stat().st_size
 baseline_cert = cert(a.baseline)
 baseline_abis = abis(a.baseline)
-assert baseline_cert and baseline_abis
+assert baseline_cert, 'Baseline signing certificate unavailable'
+assert baseline_abis, 'Baseline ABI libraries unavailable'
+# Only the explicit reviewed mascot asset additions may differ from the baseline.
+mascot_root = Path('assets/mascot')
+mascot_manifest = json.loads((mascot_root/'manifesto.json').read_text())
+expected_assets = dict(baseline_assets)
+for item in mascot_manifest['arquivos']:
+    path = mascot_root/item['arquivo']
+    assert sha(path) == item['sha256']
+    expected_assets['mascot/'+item['arquivo']] = item['sha256']
+expected_assets['mascot/manifesto.json'] = sha(mascot_root/'manifesto.json')
 expected = {'app-release.apk': sorted(baseline_abis)} if a.variant == 'universal' else {
     'app-armeabi-v7a-release.apk': ['armeabi-v7a'],
     'app-arm64-v8a-release.apk': ['arm64-v8a'],
@@ -54,7 +64,7 @@ reports = []
 for filename, architectures in expected.items():
     apk = a.apk_dir / filename
     assert apk.is_file(), f'Missing {filename}'
-    assert assets(apk) == baseline_assets, f'Bundled project assets changed: {filename}'
+    assert assets(apk) == expected_assets, f'Bundled project assets changed beyond approved additions: {filename}'
     assert abis(apk) == architectures, f'Unexpected ABIs: {filename}'
     badging = run(a.build_tools / 'aapt', 'dump', 'badging', apk)
     assert "package: name='br.edu.ufcg.petsaude.petita.homologacao'" in badging
@@ -73,7 +83,7 @@ for filename, architectures in expected.items():
                     'abis': architectures, 'sha256': sha(apk),
                     'certificate_sha256': signer, 'same_signer_as_previous': signer == baseline_cert})
 report = {'baseline_bytes': baseline_size, 'baseline_sha256': sha(a.baseline),
-          'project_assets_identical': len(baseline_assets), 'variant': a.variant,
+          'project_assets_identical': len(baseline_assets), 'approved_mascot_assets': len(expected_assets)-len(baseline_assets), 'variant': a.variant,
           'baseline_certificate_sha256': baseline_cert, 'candidates': reports,
           'scope': 'homologation only; physical Android installation and signing continuity not established'}
 a.report.write_text(json.dumps(report, indent=2) + '\n')

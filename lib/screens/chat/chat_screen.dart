@@ -1,4 +1,6 @@
 import '../../widgets/local_persistence_feedback.dart';
+import '../../widgets/petita_appearance.dart';
+import '../../widgets/petita_animated_mascot.dart';
 import '../../widgets/account_header_menu.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -1071,7 +1073,10 @@ class _ChatScreenState extends State<ChatScreen> {
               _PetitaTypingBubble(dotCount: _typingDots, preparingQuestion: true)
             else
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                _PetitaPortrait(size: width < 360 ? 38 : 50, key: const Key('petita_question_avatar')),
+                _PetitaPortrait(size: width < 360 ? 38 : 50, key: const Key('petita_question_avatar'),
+                  pose: _readingVoice ? PetitaPose.falando : _calculatedDpp != null ? PetitaPose.feliz :
+                    _confirmingSelection ? PetitaPose.confirmando : _textInputEnabled ? PetitaPose.escutando : PetitaPose.base,
+                  active: true),
                 const SizedBox(width: 12),
                 Expanded(child: _PetitaSpeechSurface(
                   key: const Key('petita_question_bubble'),
@@ -1349,7 +1354,8 @@ class _ChatScreenState extends State<ChatScreen> {
                   }
                   final msg = _messages[index];
                   return Column(crossAxisAlignment: msg.isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
-                    _PetitaChatBubble(text: msg.textForAccount(signedIn: _auth?.signedIn == true, accountName: _auth?.user?['name']), isUser: msg.isUser),
+                    _PetitaChatBubble(text: msg.textForAccount(signedIn: _auth?.signedIn == true, accountName: _auth?.user?['name']), isUser: msg.isUser,
+                      pose: index == 0 && !msg.isUser ? PetitaPose.acenando : PetitaPose.base),
                     if (!msg.isUser && msg.options.isNotEmpty && index == activeOptionsIndex)
                       Padding(
                         padding: const EdgeInsets.only(left: 46, top: 8, bottom: 14),
@@ -1459,8 +1465,10 @@ class _ChatHeader extends StatelessWidget {
 }
 
 class _PetitaPortrait extends StatelessWidget {
-  const _PetitaPortrait({super.key, required this.size});
+  const _PetitaPortrait({super.key, required this.size, this.pose = PetitaPose.base, this.active = false});
   final double size;
+  final PetitaPose pose;
+  final bool active;
   @override
   Widget build(BuildContext context) => Semantics(
     label: 'Petita, personagem do aplicativo', image: true,
@@ -1469,7 +1477,7 @@ class _PetitaPortrait extends StatelessWidget {
       decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white,
         boxShadow: [BoxShadow(color: AppColors.primaryPink.withAlpha(28), blurRadius: 7, offset: const Offset(0, 2))]),
       child: ClipOval(child: ColoredBox(color: AppColors.softPink,
-        child: Image.asset('assets/images/petita.png', fit: BoxFit.cover, excludeFromSemantics: true))),
+        child: PetitaPortraitImage(size: size, pose: pose, active: active))),
     ),
   );
 }
@@ -1514,9 +1522,10 @@ class _SpeechTailPainter extends CustomPainter {
 }
 
 class _PetitaChatBubble extends StatelessWidget {
-  const _PetitaChatBubble({required this.text, required this.isUser});
+  const _PetitaChatBubble({required this.text, required this.isUser, this.pose = PetitaPose.base});
   final String text;
   final bool isUser;
+  final PetitaPose pose;
   @override
   Widget build(BuildContext context) {
     final content = Text(text, style: TextStyle(color: isUser ? Colors.white : AppColors.textPrimary,
@@ -1525,7 +1534,7 @@ class _PetitaChatBubble extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 7),
       child: Row(mainAxisAlignment: isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.start, children: [
-          if (!isUser) ...[const _PetitaPortrait(size: 40), const SizedBox(width: 12)],
+          if (!isUser) ...[_PetitaPortrait(size: 40, pose: pose), const SizedBox(width: 12)],
           Flexible(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 540),
             child: isUser ? Container(padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
               decoration: const BoxDecoration(color: Color(0xFF8741C6), borderRadius: BorderRadius.only(
@@ -1547,7 +1556,7 @@ class _PetitaTypingBubble extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 7),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const _PetitaPortrait(size: 40), const SizedBox(width: 12),
+      const _PetitaPortrait(size: 40, pose: PetitaPose.pensando), const SizedBox(width: 12),
       Flexible(child: _PetitaSpeechSurface(child: Text.rich(TextSpan(children: [
         TextSpan(text: preparingQuestion ? 'Petita está preparando a próxima pergunta' : 'Petita está buscando uma resposta',
           style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
@@ -1569,8 +1578,9 @@ class _ChoicePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final accent = PetitaAppearanceScope.paletteOf(context).accent;
     final filled = selected || primary;
-    final fillColor = selected ? AppColors.primaryPink : (primary ? const Color(0xFFC23880) : (help ? const Color(0xFFFFF0DC) : Colors.white));
+    final fillColor = selected ? accent : (primary ? PetitaAppearanceScope.paletteOf(context).confirm : (help ? const Color(0xFFFFF0DC) : Colors.white));
     return InkWell(
       borderRadius: BorderRadius.circular(18),
       onTap: onTap,
@@ -1580,14 +1590,14 @@ class _ChoicePill extends StatelessWidget {
         decoration: BoxDecoration(
           color: fillColor,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: filled ? fillColor : (help ? const Color(0xFFE6A34E) : AppColors.primaryPink.withAlpha((255 * 0.7).round()))),
+          border: Border.all(color: filled ? fillColor : (help ? const Color(0xFFE6A34E) : accent.withAlpha((255 * 0.7).round()))),
           boxShadow: [BoxShadow(color: Colors.black.withAlpha((255 * 0.025).round()), blurRadius: 6, offset: const Offset(0, 3))],
         ),
         constraints: const BoxConstraints(minHeight: 54),
         child: Row(children: [
           Icon(icon, size: 20,
               color: filled ? Colors.white
-                  : (help ? const Color(0xFF8B5D1D) : AppColors.primaryPink)),
+                  : (help ? const Color(0xFF8B5D1D) : accent)),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -1685,7 +1695,7 @@ class _ChatInput extends StatelessWidget {
               tooltip: 'Enviar resposta',
               onPressed: enabled ? onSend : null,
               style: IconButton.styleFrom(
-                backgroundColor: enabled ? AppColors.primaryPink : Colors.grey,
+                backgroundColor: enabled ? PetitaAppearanceScope.paletteOf(context).accent : Colors.grey,
                 foregroundColor: Colors.white,
                 minimumSize: const Size(48, 48),
               ),
