@@ -8,6 +8,7 @@ import '../../services/storage_service.dart';
 import '../../services/neon_api_client.dart';
 import '../../widgets/section_card.dart';
 import '../../widgets/account_header_menu.dart';
+import '../../widgets/petita_appearance.dart';
 
 class _ActionCancelled implements Exception {}
 
@@ -453,20 +454,19 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
         ]),
         body: SafeArea(
             child: ListView(padding: const EdgeInsets.all(20), children: [
-          if (!widget.professional && !widget.syncOnly)
-            SectionCard(child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text('Meus dados', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 6),
-                Text(runtime?.auth.signedIn == true ? 'Atualize os dados do seu plano de parto e suas preferências neste dispositivo.' : 'Edite seu perfil e sua UBS para o plano de parto, mesmo sem internet. Não é necessário criar uma conta.'),
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  onPressed: _openLocalProfile,
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Editar meus dados')),
-              ],
-            )),
+          if (runtime?.auth.signedIn != true && !widget.syncOnly) ...[
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Image.asset('assets/images/pet_saude_avatar.png', width: 42, height: 42),
+              const SizedBox(width: 12),
+              Flexible(child: Column(children: [
+                Text('PETITA', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: 2, color: PetitaAppearanceScope.paletteOf(context).confirm)),
+                Text(widget.adminEntry ? 'Administração' : widget.professional ? 'Equipe de saúde' : 'Seu espaço de cuidado', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Color(0xFF6F617F))),
+              ])),
+              const SizedBox(width: 12),
+              Image.asset('assets/images/ufcg_avatar.png', width: 42, height: 42),
+            ]),
+            const SizedBox(height: 20),
+          ],
           if (runtime == null)
             const SectionCard(
                 child: Text(
@@ -485,7 +485,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
             if (!runtime.auth.signedIn)
               SectionCard(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  if (widget.adminEntry && _mode == 'login')
+                  if (_mode == 'login')
                     Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
                       Container(width: 48, height: 48,
                         decoration: BoxDecoration(color: const Color(0xFFF2E7FF), borderRadius: BorderRadius.circular(18)),
@@ -493,7 +493,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                       const SizedBox(width: 12),
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text('Entrar', style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-                        const Text('Acesse sua conta para continuar', style: TextStyle(color: Color(0xFF6F617F), fontSize: 13)),
+                        Text(widget.professional ? 'Acesse sua conta para continuar' : 'Entre para salvar seu plano online', style: const TextStyle(color: Color(0xFF6F617F), fontSize: 13)),
                       ])),
                     ])
                   else ...[
@@ -607,12 +607,12 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                     OutlinedButton.icon(onPressed: _busy ? null : () => _switchMode('signup'),
                         icon: const Icon(Icons.person_add_outlined),
                         label: const Text('Criar conta')),
-                    if (widget.adminEntry) ...[
+                    if (widget.professional) ...[
                       const SizedBox(height: 14),
-                      const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Icon(Icons.verified_user_outlined, size: 18, color: Color(0xFF6F617F)),
-                        SizedBox(width: 8),
-                        Expanded(child: Text('Acesso administrativo restrito a pessoas autorizadas pela instituição.', style: TextStyle(fontSize: 12, color: Color(0xFF6F617F)))),
+                      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Icon(Icons.verified_user_outlined, size: 18, color: Color(0xFF6F617F)),
+                        const SizedBox(width: 8),
+                        Expanded(child: Text(widget.adminEntry ? 'Acesso administrativo restrito a pessoas autorizadas pela instituição.' : 'Acesso destinado a profissionais autorizados pela instituição.', style: const TextStyle(fontSize: 12, color: Color(0xFF6F617F)))),
                       ]),
                     ],
                   ] else ...[
@@ -811,6 +811,20 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                 await _openDestination();
               }),
           ],
+          if (!widget.professional && !widget.syncOnly)
+            SectionCard(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Perfil neste aparelho', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                Text(runtime?.auth.signedIn == true ? 'Atualize os dados do seu plano de parto e suas preferências neste dispositivo.' : 'O plano de parto funciona mesmo sem conta ou internet.'),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _openLocalProfile,
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('Editar meus dados')),
+              ],
+            )),
         ])));
   }
 }
