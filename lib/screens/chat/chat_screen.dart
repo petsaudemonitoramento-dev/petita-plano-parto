@@ -244,6 +244,10 @@ class _ChatScreenState extends State<ChatScreen> {
         _resetCardScrollToTop();
         return;
       }
+      if (GestationalAgeService.estimate(text) == null) {
+        setState(() => _dppError = 'Confira a DPP informada pela equipe de pré-natal. Se não souber ou a data não corresponder à gestação atual, escolha informar depois.');
+        return;
+      }
       setState(() => _dppError = null);
       _inputFocusNode.unfocus();
     }
