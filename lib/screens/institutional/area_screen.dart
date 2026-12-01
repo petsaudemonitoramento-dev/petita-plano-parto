@@ -22,6 +22,10 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
   InstitutionalRuntime? get runtime =>
       widget.runtime ?? InstitutionalRuntime.instance;
   Map<String, dynamic>? _profile;
+  bool get _globalAdmin => _profile?['role'] == 'admin';
+  bool get _localAdmin => _profile?['admin_scope'] == 'local';
+  bool get _isAdmin => _globalAdmin || _localAdmin;
+  List<Map<String, dynamic>> _adminCandidates = [];
   List<Map<String, dynamic>> _questions = [],
       _team = [],
       _patients = [],
@@ -44,7 +48,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
   void _authChanged() {
     if (!mounted) return;
     if (runtime?.auth.signedIn != true || (_subject != null && runtime?.auth.subject != _subject)) {
-      setState(() { _profile = null; _questions = []; _team = []; _patients = []; _ubs = []; _subject = null; });
+      setState(() { _profile = null; _questions = []; _team = []; _patients = []; _adminCandidates = []; _ubs = []; _subject = null; });
     } else {
       setState(() {});
     }
@@ -68,7 +72,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
     await r.auth.restore();
     if (!mounted) return;
     if (!r.auth.signedIn) {
-      if (mounted) setState(() { _profile = null; _questions = []; _team = []; _patients = []; _ubs = []; _code = null; _subject = null; _requestSent = false; });
+      if (mounted) setState(() { _profile = null; _questions = []; _team = []; _patients = []; _adminCandidates = []; _ubs = []; _code = null; _subject = null; _requestSent = false; });
       return;
     }
     if (_subject != r.auth.subject) {
@@ -84,20 +88,22 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
     if (mounted)
       setState(() {
         _profile = profile;
+        if (!_globalAdmin && ['knowledge','delegation'].contains(_adminSection)) _adminSection = 'professionals';
         _questions = [];
         _team = [];
-        _patients = [];
+        _patients = []; _adminCandidates = [];
       });
-    if (widget.adminEntry && profile['role'] != 'admin') return;
+    if (widget.adminEntry && !_isAdmin) return;
     List<Map<String, dynamic>> questions = [],
         team = [],
         patients = [],
-        ubs = [];
+        ubs = [], candidates = [];
     if (widget.myQuestions) {
       questions = await r.api.listMyQuestions();
-    } else if (profile['role'] == 'admin') {
+    } else if (_globalAdmin || (_localAdmin && widget.adminEntry)) {
       team = await r.api.listProfessionalApprovals();
       patients = await r.api.listPatientUbsRequests();
+      if (_globalAdmin) candidates = await r.api.listLocalAdminCandidates();
     } else if (profile['role'] == 'ubs_team') {
       questions = await r.api.listTeamQueue();
     } else if (profile['role'] == 'professional_pending') {
@@ -111,6 +117,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
         _team = team;
         _patients = patients;
         _ubs = ubs;
+        _adminCandidates = candidates;
       });
   }
 
@@ -130,7 +137,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
               'Não foi possível confirmar o acesso ou concluir a operação. Entre na conta institucional e tente novamente. A aprovação depende da instituição.';
           _questions = [];
           _team = [];
-          _patients = [];
+          _patients = []; _adminCandidates = [];
         });
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -202,9 +209,9 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Row(children: [Icon(Icons.shield_outlined, color: Colors.white, size: 19), SizedBox(width: 8), Expanded(child: Text('PET SAÚDE • GESTÃO INSTITUCIONAL', style: TextStyle(color: Color(0xFFE9D8FF), fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: .4)))]),
       const SizedBox(height: 14),
-      const Text('Painel de administração', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)),
+      Text(_globalAdmin ? 'Administração geral' : 'Administração da UBS', style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w800)),
       const SizedBox(height: 6),
-      const Text('Acompanhe as solicitações e gerencie os acessos e conteúdos da Petita.', style: TextStyle(color: Color(0xFFF3E9FF), height: 1.4)),
+      Text(_globalAdmin ? 'Gerencie os acessos de todas as UBS.' : 'UBS ${_profile?["admin_ubs"] ?? ""} • Gerencie apenas os acessos da sua unidade.', style: const TextStyle(color: Color(0xFFF3E9FF), height: 1.4)),
       const SizedBox(height: 18),
       Container(padding: const EdgeInsets.all(13), decoration: BoxDecoration(color: Colors.white.withAlpha(28), borderRadius: BorderRadius.circular(14)),
         child: Row(children: [
@@ -272,7 +279,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
         if (_busy) const LinearProgressIndicator(),
         if (_message != null)
           Semantics(liveRegion: true, child: Text(_message!)),
-        if (!widget.myQuestions && (_profile == null || _profile?['role'] == 'patient' || (widget.adminEntry && _profile?['role'] != 'admin')))
+        if (!widget.myQuestions && (_profile == null || _profile?['role'] == 'patient' || (widget.adminEntry && !_isAdmin)))
           SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(widget.adminEntry ? 'Acesso administrativo' : _profile == null ? 'Acesso da equipe de saúde' : 'Conta de gestante', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
@@ -334,7 +341,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
                 }),
                 ],
               ])),
-        if (!widget.myQuestions && _profile?['role'] == 'admin') ...[
+        if (!widget.myQuestions && (_globalAdmin || (_localAdmin && widget.adminEntry))) ...[
           _adminOverview(),
           const SizedBox(height: 18),
           const Text('Gerenciar', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF38205D))),
@@ -345,12 +352,13 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
             return Wrap(spacing: 10, runSpacing: 10, children: [
               _adminTile('professionals', 'Aprovar profissionais', 'Solicitações de acesso', Icons.badge_outlined, width, count: _team.length),
               _adminTile('patients', 'Vínculos de gestantes', 'Solicitações de UBS', Icons.link, width, count: _patients.length),
-              _adminTile('knowledge', 'Base educativa', 'Conteúdo do chat', Icons.menu_book_outlined, width),
+              if (_globalAdmin) _adminTile('knowledge', 'Base educativa', 'Conteúdo do chat', Icons.menu_book_outlined, width),
+              if (_globalAdmin) _adminTile('delegation', 'Administradores locais', 'Conceder ou retirar acesso', Icons.shield_outlined, width),
               _adminTile('access', 'Revogar acessos', 'Permissões e vínculos', Icons.admin_panel_settings_outlined, width),
             ]);
           }),
           const SizedBox(height: 22),
-          if (_adminSection == 'knowledge') SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (_globalAdmin && _adminSection == 'knowledge') SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const Text('Base educativa da Petita', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
             const Text('Publique apenas orientações educativas revisadas pela equipe, sem informações pessoais de gestantes. As respostas são exibidas no chat.'),
             const SizedBox(height: 12),
@@ -369,6 +377,22 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
               _question.clear(); _keywords.clear(); _educationalAnswer.clear();
             }),
           ])),
+          if (_globalAdmin && _adminSection == 'delegation') ...[
+            const Text('Administradores locais', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            const Text('Somente profissionais com vínculo ativo podem receber administração da própria UBS.'),
+            if (_adminCandidates.isEmpty) _emptyQueue('Nenhum profissional elegível.'),
+            for (final candidate in _adminCandidates)
+              SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('${candidate['display_name']} • ${candidate['ubs_name']}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(candidate['local_admin'] == true ? 'Administrador local' : 'Profissional'),
+                button(candidate['local_admin'] == true ? 'Retirar administração local' : 'Tornar administrador local', () async {
+                  final enable = candidate['local_admin'] != true;
+                  if (!await _confirm(enable ? 'Conceder administração desta UBS?' : 'Retirar administração local?')) throw _Cancelled();
+                  await runtime!.api.setLocalAdmin(candidate['profile_id'] as String, enable);
+                  await _load();
+                }),
+              ])),
+          ],
           if (_adminSection == 'professionals') ...[
           const SizedBox(height: 12),
           const Text('Solicitações profissionais pendentes', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
