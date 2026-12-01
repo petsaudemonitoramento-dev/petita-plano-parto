@@ -218,6 +218,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('writing mode can be toggled without losing selected alternatives', (tester) async {
+    await reachPriorities(tester);
+    await tapChoice(tester, 'Sentir segurança');
+    await tapChoice(tester, 'Escrever minha resposta');
+    await tester.enterText(find.byType(TextField).first, 'Rascunho');
+    await tapChoice(tester, 'Escrever minha resposta');
+    expect(find.byType(TextField), findsNothing);
+    await tapChoice(tester, 'Escrever minha resposta');
+    expect(tester.widget<TextField>(find.byType(TextField).first).controller?.text, 'Rascunho');
+    await tapChoice(tester, 'Escrever minha resposta');
+    await tapChoice(tester, 'Concluir seleção');
+    expect((await StorageService().loadAnswers()).last.values, ['Sentir-me segura']);
+  });
+
   testWidgets('multiple choices and typed complement are both preserved',
       (tester) async {
     final questions = await BirthPlanFlowService().loadQuestions();
