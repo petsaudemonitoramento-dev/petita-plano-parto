@@ -34,9 +34,10 @@ class PlanoPartoPetSaudeApp extends StatelessWidget {
         AppRoutes.institutional: (_) => const ConsentRequiredScreen(child: InstitutionalAccountScreen()),
         AppRoutes.planSync: (_) => const ConsentRequiredScreen(child: InstitutionalAccountScreen(syncOnly: true)),
         AppRoutes.professionalAccount: (_) => const InstitutionalAccountScreen(professional: true),
+        AppRoutes.adminAccount: (_) => const InstitutionalAccountScreen(professional: true, adminEntry: true),
         AppRoutes.profile: (_) => const ConsentRequiredScreen(child: ProfileScreen()),
         AppRoutes.ubs: (_) => const InstitutionalAreaScreen(),
-        AppRoutes.admin: (_) => const InstitutionalAreaScreen(),
+        AppRoutes.admin: (_) => const InstitutionalAreaScreen(adminEntry: true),
         AppRoutes.myQuestions: (_) => const ConsentRequiredScreen(child: InstitutionalAreaScreen(myQuestions:true)),
       },
     ));

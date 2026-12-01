@@ -9,10 +9,10 @@ import '../../widgets/account_header_menu.dart';
 class _Cancelled implements Exception {}
 
 class InstitutionalAreaScreen extends StatefulWidget {
-  final bool myQuestions;
+  final bool myQuestions, adminEntry;
   final InstitutionalRuntime? runtime;
   const InstitutionalAreaScreen(
-      {super.key, this.myQuestions = false, this.runtime});
+      {super.key, this.myQuestions = false, this.adminEntry = false, this.runtime});
   @override
   State<InstitutionalAreaScreen> createState() =>
       _InstitutionalAreaScreenState();
@@ -88,6 +88,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
         _team = [];
         _patients = [];
       });
+    if (widget.adminEntry && profile['role'] != 'admin') return;
     List<Map<String, dynamic>> questions = [],
         team = [],
         patients = [],
@@ -254,7 +255,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
       appBar: AppBar(
           title: Text(widget.myQuestions
               ? 'Minhas dúvidas'
-              : _profile?['role'] == 'admin' ? 'Administração' : 'Equipe UBS'),
+              : widget.adminEntry || _profile?['role'] == 'admin' ? 'Administração' : 'Equipe UBS'),
           actions: [
             if (runtime?.auth.signedIn == true) ...[
               IconButton(tooltip: 'Atualizar painel', onPressed: _busy ? null : () => _run(_load), icon: const Icon(Icons.refresh)),
@@ -271,24 +272,24 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
         if (_busy) const LinearProgressIndicator(),
         if (_message != null)
           Semantics(liveRegion: true, child: Text(_message!)),
-        if (!widget.myQuestions && (_profile == null || _profile?['role'] == 'patient'))
+        if (!widget.myQuestions && (_profile == null || _profile?['role'] == 'patient' || (widget.adminEntry && _profile?['role'] != 'admin')))
           SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(_profile == null ? 'Acesso da equipe de saúde' : 'Conta de gestante', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Text(widget.adminEntry ? 'Acesso administrativo' : _profile == null ? 'Acesso da equipe de saúde' : 'Conta de gestante', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            Text(_profile == null
+            Text(widget.adminEntry ? 'Entre ou crie uma conta. O acesso administrativo depende de habilitação pela coordenação institucional.' : _profile == null
                 ? 'Entre com sua conta profissional ou crie uma para solicitar acesso à sua UBS.'
                 : 'Esta conta pertence à área da gestante. Entre com uma conta profissional ou crie uma conta específica.'),
             button(_profile == null ? 'Entrar na conta profissional' : 'Trocar de conta', () async {
-              await Navigator.pushNamed(context, AppRoutes.professionalAccount, arguments: 'login');
+              await Navigator.pushNamed(context, widget.adminEntry ? AppRoutes.adminAccount : AppRoutes.professionalAccount, arguments: 'login');
               if (mounted) await _load();
             }),
             if (_profile == null)
               OutlinedButton(onPressed: _busy ? null : () => _run(() async {
-                await Navigator.pushNamed(context, AppRoutes.professionalAccount, arguments: 'signup');
+                await Navigator.pushNamed(context, widget.adminEntry ? AppRoutes.adminAccount : AppRoutes.professionalAccount, arguments: 'signup');
                 if (mounted) await _load();
               }), child: const Text('Criar perfil profissional')),
           ])),
-        if (!widget.myQuestions && _profile?['role'] == 'ubs_team')
+        if (!widget.myQuestions && !widget.adminEntry && _profile?['role'] == 'ubs_team')
           const SectionCard(child: Text('Equipe UBS • Responda às dúvidas encaminhadas à sua unidade de saúde.')),
         for (final q in _questions)
           SectionCard(
@@ -303,7 +304,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
                 else
                   button('Responder ${q['public_code']}', () => _answer(q)),
               ])),
-        if (!widget.myQuestions && _profile?['role'] == 'professional_pending')
+        if (!widget.myQuestions && !widget.adminEntry && _profile?['role'] == 'professional_pending')
           SectionCard(
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import '../../config/app_routes.dart';
 import '../../services/institutional/runtime.dart';
 import '../../services/institutional/auth_transport.dart';
@@ -12,8 +13,8 @@ class _ActionCancelled implements Exception {}
 
 class InstitutionalAccountScreen extends StatefulWidget {
   final InstitutionalRuntime? runtime;
-  final bool professional, syncOnly;
-  const InstitutionalAccountScreen({super.key, this.runtime, this.professional = false, this.syncOnly = false});
+  final bool professional, syncOnly, adminEntry;
+  const InstitutionalAccountScreen({super.key, this.runtime, this.professional = false, this.syncOnly = false, this.adminEntry = false});
   @override
   State<InstitutionalAccountScreen> createState() =>
       _InstitutionalAccountScreenState();
@@ -33,7 +34,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
       widget.runtime ?? InstitutionalRuntime.instance;
   Map<String, dynamic>? _profile;
   List<Map<String, dynamic>> _plans = [], _units = [], _requests = [];
-  bool _busy = false;
+  bool _busy = false, _googleAvailable = false;
   String _mode = 'login';
   bool _routeRead = false, _resetRequested = false;
   bool _manage = false, _autoEnter = false;
@@ -55,6 +56,10 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
           _localPrefill = true;
         }
       } catch (_) { /* Do not overwrite local storage or prevent account access. */ }
+      if (widget.professional && _runtime != null && kIsWeb) {
+        final available = await _runtime!.auth.googleAvailable();
+        if (mounted) setState(() => _googleAvailable = available);
+      }
       await _load();
       if (mounted && _autoEnter && !_manage && _runtime?.auth.signedIn == true) await _openDestination();
     });
@@ -68,7 +73,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
     final arg = ModalRoute.of(context)?.settings.arguments;
     if (arg == 'signup') _mode = 'signup';
     _manage = arg == 'manage';
-    _autoEnter = arg == 'login' && !widget.syncOnly;
+    _autoEnter = (arg == 'login' || (widget.professional && arg == null)) && !widget.syncOnly;
   }
 
   void _switchMode(String mode) {
@@ -267,6 +272,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
   Future<void> _openDestination() async {
     if (!mounted || _runtime?.auth.signedIn != true) return;
     final role = _profile?['role'];
+    if (widget.adminEntry && role != 'admin') return;
     if (role == 'admin' || role == 'ubs_team' || role == 'professional_pending') {
       Navigator.pushNamedAndRemoveUntil(context, role == 'admin' ? AppRoutes.admin : AppRoutes.ubs, (route) => route.isFirst);
     } else if (role == 'patient' && !widget.professional) {
@@ -437,7 +443,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
   Widget build(BuildContext context) {
     final runtime = _runtime;
     return Scaffold(
-        appBar: AppBar(title: Text(widget.professional ? (_manage ? 'Configurações da conta' : 'Acesso profissional') : widget.syncOnly ? 'Meu plano online' : 'Minha conta'), actions: [
+        appBar: AppBar(title: Text(widget.professional ? (_manage ? 'Configurações da conta' : widget.adminEntry ? 'Acesso administrativo' : 'Acesso profissional') : widget.syncOnly ? 'Meu plano online' : 'Minha conta'), actions: [
           if (runtime?.auth.signedIn == true) AccountHeaderMenu(auth: runtime!.auth, professional: widget.professional, busy: _busy,
             onManage: () => setState(() => _manage = true), onEdit: widget.professional ? null : _openLocalProfile,
             onRefresh: () => _run(_load, success: 'Situação atualizada.'),
@@ -483,10 +489,26 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                   ),
                   const SizedBox(height: 8),
                   Text(_mode == 'signup'
-                      ? (widget.professional ? 'Crie sua conta profissional e escolha a UBS onde atua. A administração precisa aprovar sua solicitação.' : 'Crie uma conta para guardar uma cópia online do seu plano e enviar dúvidas à UBS. É opcional e precisa de internet.')
+                      ? (widget.professional ? (widget.adminEntry ? 'Crie sua identidade de acesso. A habilitação administrativa será realizada separadamente pela instituição.' : 'Crie sua conta profissional e escolha a UBS onde atua. A administração precisa aprovar sua solicitação.') : 'Crie uma conta para guardar uma cópia online do seu plano e enviar dúvidas à UBS. É opcional e precisa de internet.')
                       : _mode == 'reset'
                           ? 'Informe o e-mail da sua conta para receber um código de recuperação.'
                           : (widget.professional ? 'Entre com seu e-mail e senha. O acesso à equipe depende da aprovação institucional.' : 'Use o e-mail e a senha da sua conta online. Seu plano salvo neste aparelho continua disponível.')),
+                  if (widget.professional && _mode != 'reset') ...[
+                    const SizedBox(height: 12),
+                    if (_googleAvailable)
+                      OutlinedButton.icon(
+                        key: const Key('petita_google_auth'),
+                        icon: const Icon(Icons.account_circle_outlined),
+                        onPressed: _busy ? null : () => _run(() async {
+                          await runtime.auth.startGoogle(signup: _mode == 'signup', admin: widget.adminEntry);
+                        }),
+                        label: Text(_mode == 'signup' ? 'Criar conta com Google' : 'Entrar com Google'),
+                      )
+                    else
+                      const Text('A opção Google será disponibilizada neste ambiente após a validação. Por enquanto, use e-mail e senha.'),
+                    const SizedBox(height: 8),
+                    const Divider(),
+                  ],
                   if (_localPrefill && _mode == 'signup') ...[
                     const SizedBox(height: 12),
                     const Text('Aproveitamos seu nome e e-mail do cadastro neste aparelho. Confira se estão corretos.'),
@@ -580,9 +602,9 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                   const Text('Ainda não foi possível confirmar seu perfil.'),
                   _button('Tentar carregar perfil novamente', () async { await _load(); if (!_manage) await _openDestination(); }),
                 ] else if (widget.professional) ...[
-                  Text(_profile?['role'] == 'admin' ? 'Administração PET Saúde' : _profile?['role'] == 'ubs_team' ? 'Equipe UBS' : _profile?['role'] == 'professional_pending' ? 'Etapa 2 de 2 • Solicitar acesso à UBS' : 'Esta conta é de gestante', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+                  Text(_profile?['role'] == 'admin' ? 'Administração PET Saúde' : _profile?['role'] == 'ubs_team' ? 'Equipe UBS' : _profile?['role'] == 'professional_pending' ? (widget.adminEntry ? 'Acesso administrativo ainda não habilitado' : 'Etapa 2 de 2 • Solicitar acesso à UBS') : 'Esta conta é de gestante', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
                   const SizedBox(height: 8),
-                  Text(_profile?['role'] == 'patient' ? 'Use uma conta profissional com outro e-mail.' : 'Sua conta está conectada. Consulte as informações e opções no ícone do cabeçalho.'),
+                  Text(widget.adminEntry && _profile?['role'] != 'admin' ? 'Sua conta não possui permissão administrativa. Solicite à coordenação do PET Saúde a habilitação institucional desta identidade. Entrar com Google não libera permissões.' : _profile?['role'] == 'patient' ? 'Use uma conta profissional com outro e-mail.' : 'Sua conta está conectada. Consulte as informações e opções no ícone do cabeçalho.'),
                   if (_manage) ...[
                     const SizedBox(height: 12),
                     const Text('Para alterar o nome ou e-mail institucional, solicite a atualização à administração.'),
@@ -740,7 +762,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                       Text('Solicitação ${_units.where((u) => u['code'] == request['ubs_code']).map((u) => u['name']).firstOrNull ?? request['ubs_code']}: ${switch (request['status']) {'pending' => 'Em análise', 'approved' => 'Aprovada', 'rejected' => 'Recusada', 'revoked' => 'Revogada', _ => 'Situação indisponível'}}'),
                   ])),
             ],
-            if (widget.professional && runtime.auth.signedIn && ['admin','ubs_team','professional_pending'].contains(_profile?['role']))
+            if (widget.professional && runtime.auth.signedIn && (widget.adminEntry ? _profile?['role'] == 'admin' : ['admin','ubs_team','professional_pending'].contains(_profile?['role'])))
               _button(_profile?['role'] == 'admin' ? 'Abrir administração' : _profile?['role'] == 'ubs_team' ? 'Abrir painel da equipe' : 'Escolher minha UBS', () async {
                 await _openDestination();
               }),

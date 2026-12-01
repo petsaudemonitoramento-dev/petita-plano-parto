@@ -1,0 +1,3 @@
+# Google institucional — candidato de homologação
+Web: SDK oficial Neon Auth, Google compartilhado para testes, somente origem fixa já confiável. Login usa disableSignUp e cadastro permite novo usuário. A sessão exige e-mail verificado; backend valida JWT. Admin novo recebe somente identidade/perfil profissional pendente; coordenação precisa habilitar o papel manualmente. UBS mantém aprovação e vínculo existentes. Não há autoelevação ou concessão por domínio de e-mail.
+Validar retorno OAuth, cancelamento, vinculação de contas e cookies no Safari antes de publicar. APK/iOS exigem cliente Google institucional e integração nativa suportada; não capturar cookies ou tokens por WebView ou URL. Não publicar credenciais compartilhadas em produção.

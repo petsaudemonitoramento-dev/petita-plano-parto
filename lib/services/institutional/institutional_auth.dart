@@ -25,6 +25,28 @@ class InstitutionalAuth extends ChangeNotifier {
     if (user == null) throw const InstitutionalAuthException(401);
   }
 
+  Future<bool> googleAvailable() async {
+    if (!kIsWeb) return false;
+    try {
+      return (await transport.call('googleAvailable', {}))['enabled'] == true;
+    } catch (_) { return false; }
+  }
+
+  Future<void> startGoogle({required bool signup, required bool admin}) async {
+    if (!kIsWeb) throw const InstitutionalAuthException(503);
+    final generation = ++_generation;
+    locallySignedOut = true;
+    user = null;
+    notifyListeners();
+    final result = await transport.call('google', {
+      'mode': signup ? 'signup' : 'login',
+      'area': admin ? 'admin' : 'ubs',
+    });
+    if (generation != _generation || result['redirecting'] != true) {
+      throw const InstitutionalAuthException(503);
+    }
+  }
+
   Future<void> verify(String email, String otp) async {
     await transport.call('verify', {'email': email.trim(), 'otp': otp.trim()});
   }
