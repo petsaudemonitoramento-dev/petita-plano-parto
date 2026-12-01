@@ -93,6 +93,8 @@ class _ChatScreenState extends State<ChatScreen> {
   List<BirthPlanAnswer> _answers = [];
   int _currentQuestion = -1;
   bool _loading = true;
+  bool _showFirstIntro = false;
+  bool _firstIntroPlayed = false;
   bool _answering = false;
   bool _confirmingSelection = false;
   bool _textInputEnabled = true;
@@ -438,6 +440,10 @@ class _ChatScreenState extends State<ChatScreen> {
     setState(() {
       _textInputEnabled = q.options.isEmpty || q.id == 'nome_gestante' || q.id == 'observacoes_finais';
       _writingModeSelected = _textInputEnabled;
+      if (q.id == 'nome_gestante' && !_firstIntroPlayed && _answers.isEmpty && !MediaQuery.of(context).disableAnimations) {
+        _showFirstIntro = true;
+        _firstIntroPlayed = true;
+      }
       if (intro.isNotEmpty && (_currentQuestion == 0 || _questions[_currentQuestion - 1].section != q.section)) {
         _messages.add(ChatMessage(text: intro, isUser: false));
       }
@@ -1187,6 +1193,60 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  void _finishFirstIntro() {
+    if (!mounted || !_showFirstIntro) return;
+    setState(() => _showFirstIntro = false);
+    _resetCardScrollToTop();
+  }
+
+  Widget _buildFirstIntro() {
+    final q = _questions[_currentQuestion];
+    final palette = PetitaAppearanceScope.paletteOf(context);
+    final intro = ChatMessage(text: _introForQuestion(q), isUser: false, addressByName: true)
+        .textForAccount(signedIn: _auth?.signedIn == true, accountName: _auth?.user?['name']);
+    return SingleChildScrollView(
+      key: const Key('petita_intro_scene'),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+      child: Center(child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _navigationHeader(),
+          const SizedBox(height: 20),
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0.0, end: 1.0),
+            duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 3800),
+            onEnd: _finishFirstIntro,
+            builder: (context, value, child) {
+              final entrance = Curves.easeOutCubic.transform((value * 7).clamp(0.0, 1.0).toDouble());
+              return Opacity(opacity: entrance,
+                child: Transform.translate(offset: Offset(0, 12 * (1 - entrance)), child: child));
+            },
+            child: Column(children: [
+              Container(width: 164, height: 164,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: palette.soft),
+                alignment: Alignment.center,
+                child: const PetitaPortraitImage(size: 150, pose: PetitaPose.acenando)),
+              const SizedBox(height: 20),
+              Text('Vamos começar?', textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: palette.confirm)),
+              const SizedBox(height: 12),
+              Semantics(liveRegion: true, child: Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: palette.soft)),
+                child: Text(intro, textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 16, height: 1.5, color: Color(0xFF554665))))),
+            ]),
+          ),
+          const SizedBox(height: 20),
+          TextButton.icon(onPressed: _finishFirstIntro,
+            icon: const Icon(Icons.arrow_forward_rounded),
+            label: const Text('Começar agora')),
+        ]),
+      )),
+    );
+  }
+
   Widget _buildQuestionCard() {
     final q = _questions[_currentQuestion];
     final options = <String>[
@@ -1198,7 +1258,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (q.id == 'dpp') return _buildDateCard(q);
     final compact = MediaQuery.sizeOf(context).width < 360;
     final isSectionStart = _currentQuestion == 0 || _questions[_currentQuestion - 1].section != q.section;
-    final introduction = isSectionStart || q.id == 'ubs_referencia' ? _introForQuestion(q) : '';
+    final introduction = (isSectionStart || q.id == 'ubs_referencia') && !(q.id == 'nome_gestante' && _firstIntroPlayed) ? _introForQuestion(q) : '';
     final intro = ChatMessage(text: introduction, isUser: false, addressByName: true).textForAccount(signedIn: _auth?.signedIn == true, accountName: _auth?.user?['name']);
     return _buildAdaptivePanel(
       section: _displayWording(q.section),
@@ -1334,7 +1394,7 @@ class _ChatScreenState extends State<ChatScreen> {
               child: _awaitingPronouns
                   ? _buildPronounsCard()
                   : _currentQuestion >= 0
-                      ? _buildQuestionCard()
+                      ? (_showFirstIntro ? _buildFirstIntro() : _buildQuestionCard())
                       : ListView.builder(
                 controller: _scrollController,
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
@@ -1387,7 +1447,7 @@ class _ChatScreenState extends State<ChatScreen> {
             // da tela com um campo desabilitado e avisos repetidos.
             // O campo reaparece automaticamente quando a usuaria escolhe
             // escrever uma resposta ou retorna ao chat.
-            if (_textInputEnabled || (!_awaitingPronouns && _currentQuestion < 0))
+            if (!_showFirstIntro && (_textInputEnabled || (!_awaitingPronouns && _currentQuestion < 0)))
               _ChatInput(
                 controller: _controller,
                 focusNode: _inputFocusNode,
