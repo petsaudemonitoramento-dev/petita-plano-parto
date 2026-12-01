@@ -8,7 +8,6 @@ import '../../services/storage_service.dart';
 import '../../services/neon_api_client.dart';
 import '../../widgets/section_card.dart';
 import '../../widgets/account_header_menu.dart';
-import '../../widgets/petita_appearance.dart';
 
 class _ActionCancelled implements Exception {}
 
@@ -459,7 +458,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
               Image.asset('assets/images/pet_saude_avatar.png', width: 42, height: 42),
               const SizedBox(width: 12),
               Flexible(child: Column(children: [
-                Text('PETITA', textAlign: TextAlign.center, style: TextStyle(fontSize: 25, fontWeight: FontWeight.w900, letterSpacing: 2, color: PetitaAppearanceScope.paletteOf(context).confirm)),
+                const Text('Petita', textAlign: TextAlign.center, style: TextStyle(fontSize: 29, fontWeight: FontWeight.w500, letterSpacing: .15, color: Color(0xFF4E237F))),
                 Text(widget.adminEntry ? 'Administração' : widget.professional ? 'Equipe de saúde' : 'Seu espaço de cuidado', textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: Color(0xFF6F617F))),
               ])),
               const SizedBox(width: 12),
