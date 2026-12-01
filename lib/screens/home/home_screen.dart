@@ -178,7 +178,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
               TextButton(onPressed: () => Navigator.pushNamed(context, AppRoutes.terms), child: const Text('Termos')),
               TextButton(onPressed: () => Navigator.pushNamed(context, AppRoutes.about), child: const Text('Sobre')),
-              TextButton(onPressed: () => Navigator.pushNamed(context, AppRoutes.ubs), child: const Text('Equipe UBS')),
+              TextButton(onPressed: () => Navigator.pushNamed(context, AppRoutes.professionalAccount, arguments: 'login'), child: const Text('Equipe UBS')),
               TextButton(onPressed: () => Navigator.pushNamed(context, AppRoutes.adminAccount, arguments: 'login'), child: const Text('Administração')),
             ]),
             TextButton.icon(onPressed: _removeConsent, icon: const Icon(Icons.privacy_tip_outlined, size: 17),
