@@ -90,6 +90,16 @@ BEGIN
  INSERT INTO petita_private.local_admin_events(profile_id,ubs_code,actor_id,enabled) VALUES(p_profile,unit,a,p_enabled);
  RETURN jsonb_build_object('profile_id',p_profile,'ubs_code',unit,'enabled',p_enabled);
 END $$;
+CREATE FUNCTION petita.list_admin_candidates() RETURNS TABLE(profile_id uuid,display_name text,ubs_code text,ubs_name text,local_admin boolean)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $$
+BEGIN
+ IF NOT petita_private.is_admin() THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE='42501'; END IF;
+ RETURN QUERY SELECT p.id,p.display_name,m.ubs_code,u.name,petita_private.has_local_admin(p.id,m.ubs_code)
+ FROM petita.profiles p JOIN petita_private.ubs_memberships m ON m.profile_id=p.id JOIN petita.ubs u ON u.code=m.ubs_code
+ WHERE p.active AND p.role='ubs_team' AND m.active AND u.active ORDER BY u.name,p.display_name,p.id LIMIT 200;
+END $$;
+REVOKE ALL ON FUNCTION petita.list_admin_candidates() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION petita.list_admin_candidates() TO petita_runtime;
 REVOKE ALL ON FUNCTION petita_private.has_local_admin(uuid,text),petita_private.local_admin_ubs(),petita_private.can_manage_ubs(text),petita_private.can_manage_profile(uuid),petita.admin_scope(),petita.admin_ubs(),petita.set_local_admin(uuid,boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION petita_private.has_local_admin(uuid,text),petita_private.local_admin_ubs(),petita_private.can_manage_ubs(text),petita_private.can_manage_profile(uuid) TO petita_access_executor;
 GRANT EXECUTE ON FUNCTION petita.admin_scope(),petita.admin_ubs(),petita.set_local_admin(uuid,boolean) TO petita_runtime;
@@ -112,7 +122,7 @@ CREATE OR REPLACE FUNCTION petita.list_professional_approvals() RETURNS TABLE(id
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
  IF NOT (petita_private.is_admin() OR petita_private.local_admin_ubs() IS NOT NULL) THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE='42501'; END IF;
- RETURN QUERY SELECT r.id,r.requester_id,p.display_name,r.requested_ubs_code,r.status,r.created_at FROM petita_private.team_access_requests r JOIN petita.profiles p ON p.id=r.requester_id WHERE r.status='pending' AND p.active AND p.role IN ('professional_pending','ubs_team') ORDER BY r.created_at,r.id LIMIT 50;
+ RETURN QUERY SELECT r.id,r.requester_id,p.display_name,r.requested_ubs_code,r.status,r.created_at FROM petita_private.team_access_requests r JOIN petita.profiles p ON p.id=r.requester_id WHERE r.status='pending' AND petita_private.can_manage_ubs(r.requested_ubs_code) AND p.active AND p.role IN ('professional_pending','ubs_team') ORDER BY r.created_at,r.id LIMIT 50;
 END $$;
 CREATE OR REPLACE FUNCTION petita.list_team_access_requests(p_limit integer DEFAULT 50)
 RETURNS TABLE(id uuid,requester_id uuid,requested_ubs_code text,status text,created_at timestamptz)
@@ -122,14 +132,14 @@ BEGIN
   IF NOT (petita_private.is_admin() OR petita_private.local_admin_ubs() IS NOT NULL) THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE='42501'; END IF;
   IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'invalid_page' USING ERRCODE='22023'; END IF;
   RETURN QUERY SELECT r.id,r.requester_id,r.requested_ubs_code,r.status,r.created_at
-    FROM petita_private.team_access_requests r WHERE r.status='pending' ORDER BY r.created_at,r.id LIMIT p_limit;
+    FROM petita_private.team_access_requests r WHERE r.status='pending' AND petita_private.can_manage_ubs(r.requested_ubs_code) ORDER BY r.created_at,r.id LIMIT p_limit;
 END $$;
 CREATE OR REPLACE FUNCTION petita.list_patient_ubs_requests() RETURNS TABLE(id uuid,patient_id uuid,display_name text,ubs_code text,status text,created_at timestamptz)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$ BEGIN
  IF NOT (petita_private.is_admin() OR petita_private.local_admin_ubs() IS NOT NULL) THEN RAISE EXCEPTION 'not_authorized' USING ERRCODE='42501'; END IF;
  RETURN QUERY SELECT r.id,r.requester_id,p.display_name,r.ubs_code,r.status,r.created_at
  FROM petita_private.patient_ubs_requests r JOIN petita.profiles p ON p.id=r.requester_id
- WHERE r.status='pending' ORDER BY r.created_at LIMIT 100;
+ WHERE r.status='pending' AND petita_private.can_manage_ubs(r.ubs_code) ORDER BY r.created_at LIMIT 100;
 END $$;
 CREATE OR REPLACE FUNCTION petita.decide_team_access_request(p_request_id uuid, p_approve boolean)
  RETURNS jsonb
