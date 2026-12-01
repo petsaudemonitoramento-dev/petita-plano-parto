@@ -549,6 +549,8 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!mounted) return;
       _confirmingSelection = false;
       _treatmentAcknowledgement = null;
+      _controller.clear();
+      _inputFocusNode.unfocus();
       _currentQuestion++;
       if (q.id == 'dpp' && gestationalEstimate != null &&
           _currentQuestion < _questions.length &&
@@ -814,7 +816,17 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (option == 'Escrever minha resposta' && _currentQuestion >= 0) {
-      _enableWritingMode();
+      if (_writingModeSelected) {
+        _inputFocusNode.unfocus();
+        _controller.clear();
+        setState(() {
+          _writingModeSelected = false;
+          _textInputEnabled = false;
+          _cardFeedback = null;
+        });
+      } else {
+        _enableWritingMode();
+      }
       return;
     }
     if (option == 'Quero entender melhor' && _currentQuestion >= 0) {
