@@ -67,6 +67,14 @@ void main() {
       expect(rect.left, greaterThanOrEqualTo(0));
       expect(rect.right, lessThanOrEqualTo(scenario.viewport.width + 1));
       expect(rect.height, greaterThan(1));
+      final bubble = tester.getRect(find.byKey(const Key('petita_question_bubble')));
+      final previous = tester.getRect(find.byKey(const Key('petita_previous_question')));
+      final next = tester.getRect(find.byKey(const Key('petita_next_question')));
+      expect(previous.left, greaterThanOrEqualTo(bubble.left));
+      expect(next.right, lessThanOrEqualTo(bubble.right));
+      expect(previous.right, lessThanOrEqualTo(next.left));
+      expect(previous.height, greaterThanOrEqualTo(48));
+      expect(next.height, greaterThanOrEqualTo(48));
 
       // Em telas pequenas, a ultima acao continua acessivel por rolagem.
       final deferButton = find.text(
@@ -84,6 +92,24 @@ void main() {
     await tapChoice(tester, 'Escrever minha resposta');
     expect(find.byType(TextField), findsOneWidget);
     expect(find.byKey(const Key('petita_cards_scroll')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('navegacao cabe em celular com teclado aberto e fonte ampliada', (tester) async {
+    await openQuestion(tester, const Size(320, 568), 1.3);
+    await tapChoice(tester, 'Escrever minha resposta');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 230);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    final next = find.byKey(const Key('petita_next_question'));
+    final previous = find.byKey(const Key('petita_previous_question'));
+    await tester.enterText(find.byType(TextField), 'Preferência sintética');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(next);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextButton>(next).onPressed, isNotNull);
+    expect(tester.getRect(previous).left, greaterThanOrEqualTo(0));
+    expect(tester.getRect(next).right, lessThanOrEqualTo(320));
     expect(tester.takeException(), isNull);
   });
 
