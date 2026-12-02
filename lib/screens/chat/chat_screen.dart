@@ -149,9 +149,10 @@ class _ChatScreenState extends State<ChatScreen> {
   }
   Future<void> _confirmCalculatedDpp() async {
     final due = _calculatedDpp;
-    if (due == null || !_isDppInput || _answering || _petitaSearching) return;
-    // The original DPP field remains the only stored answer for this step.
-    await _answerCurrentQuestion([due]);
+    final dum = _enteredDum;
+    if (due == null || dum == null || !_isDppInput || _answering || _petitaSearching || _sceneVisible) return;
+    // Persist through the source-aware date path, not the raw text-answer path.
+    await _answerCurrentQuestion([due], dumSource: dum);
   }
   bool get _isDppInput => !_awaitingPronouns && _currentQuestion >= 0 &&
       _currentQuestion < _questions.length && _questions[_currentQuestion].id == 'dpp';
@@ -580,7 +581,7 @@ class _ChatScreenState extends State<ChatScreen> {
     await _showCurrentQuestion();
   }
 
-  Future<void> _answerCurrentQuestion(List<String> values, {bool confirmSelection = false}) async {
+  Future<void> _answerCurrentQuestion(List<String> values, {bool confirmSelection = false, String? dumSource}) async {
     if (_answering || _currentQuestion < 0) return;
     final q = _questions[_currentQuestion];
     final cleaned = values.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
@@ -589,9 +590,11 @@ class _ChatScreenState extends State<ChatScreen> {
     if (confirmSelection) setState(() { _confirmingSelection = true; _cardFeedback = null; });
     final previousAnswers = List<BirthPlanAnswer>.from(_answers);
     try {
-      _answers = await _storage.savePlanAnswer(q.id, cleaned);
+      _answers = q.id == 'dpp'
+          ? await _storage.savePlanDueDate(dumSource ?? cleaned.first, fromDum: dumSource != null)
+          : await _storage.savePlanAnswer(q.id, cleaned);
       _deferredQuestions = await _storage.loadConsultationPending();
-      final gestationalEstimate = q.id == 'dpp' ? GestationalAgeService.estimate(cleaned.first) : null;
+      final gestationalEstimate = q.id == 'dpp' ? GestationalAgeService.estimate(_answers.firstWhere((a) => a.questionId == 'dpp').values.first) : null;
       if (!mounted) return;
       // Allow the confirmation color to be visible before leaving the card.
       if (confirmSelection) await Future<void>.delayed(const Duration(milliseconds: 240));
@@ -617,7 +620,7 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     } on LocalPersistenceException {
       try { _answers = await _storage.loadAnswers(); } catch (_) { _answers = previousAnswers; }
-      _controller.text = cleaned.join(", ");
+      _controller.text = dumSource ?? cleaned.join(", ");
       if (mounted) showLocalPersistenceError(context);
     } finally {
       _answering = false;
