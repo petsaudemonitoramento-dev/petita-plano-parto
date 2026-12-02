@@ -87,6 +87,9 @@ export function route(method, path, body = {}) {
     return {...q("insert into petita.sync_consent_events(patient_id,terms_version,operation_id,action) values(petita_private.actor_id(),$1,$2::uuid,$3) on conflict(patient_id,operation_id) do nothing returning terms_version,action,created_at",[consentVersion,uuid(body.operation_id),grant?'grant':'withdraw']), requireRow:true, actorLock:true};
   }
   if (method==='GET' && path==='/api/plans') {
+    noBody(body); return q("select id,patient_name,dpp,companion,answers_json,revision,updated_at from petita.birth_plans where (to_jsonb(birth_plans)->>'questionnaire_version') is null order by updated_at desc limit 25");
+  }
+  if (method==='GET' && path==='/api/plans/versioned') {
     noBody(body); return q("select id,patient_name,dpp,companion,answers_json,revision,updated_at,(to_jsonb(birth_plans)->>'questionnaire_version')::integer as questionnaire_version from petita.birth_plans order by updated_at desc limit 25");
   }
   if (method==='POST' && path==='/api/plans') {
