@@ -1,0 +1,38 @@
+name: Validar questionário versionado (isolado)
+on:
+  push:
+    branches: [feat/versioned-questionnaire-admin]
+  pull_request:
+    branches: [feat/neon-enrollment-20261126]
+permissions:
+  contents: read
+concurrency:
+  group: petita-questionnaire-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  offline-and-api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.44.0'
+          channel: stable
+      - run: sudo apt-get update -qq && sudo apt-get install -y poppler-utils
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub --reporter expanded
+      - run: python3 tools/check_frozen_questionnaire.py
+      - run: npm ci --prefix backend --no-audit --no-fund
+      - run: npm --prefix backend run check && npm --prefix backend test
+  synthetic-database:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 tools/test_neon_scoped_admin.py
