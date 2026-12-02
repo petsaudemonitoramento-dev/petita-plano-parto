@@ -26,6 +26,7 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
   List<BirthPlanAnswer> _answers = [];
   TreatmentPreferences? _treatment;
   bool _loading = true;
+  int? _questionnaireVersion;
   bool _generatingPdf = false;
   bool _editingAnswer = false;
   final _consultationNotesController = TextEditingController();
@@ -40,12 +41,14 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
   Future<void> _load() async {
     final questions = await BirthPlanFlowService().loadQuestions();
     final answers = await _storage.loadAnswers();
+    final snapshot = await _storage.loadQuestionnaireSnapshot();
     final treatment = await _storage.loadTreatmentPreferences();
     final pending = await _storage.loadConsultationPending();
     final notes = await _storage.loadConsultationNotes();
     if (mounted) {
       setState(() {
         _questions = questions;
+        _questionnaireVersion = snapshot?.version;
         _answers = answers;
         _treatment = treatment;
         _pendingForConsultation = pending;
@@ -66,6 +69,7 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
         answers: _answers,
         format: format,
         treatment: _treatment,
+        questionnaireVersion: _questionnaireVersion,
       );
       if (!mounted) return;
       final filename = format == BirthPlanPdfFormat.resumoVisual
@@ -323,6 +327,7 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Plano de Parto PET Saúde', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w900, color: AppColors.petDarkBlue)),
+              if (_questionnaireVersion != null) Text('Questionário v$_questionnaireVersion', style: const TextStyle(fontSize: 12)),
               const SizedBox(height: 8),
               const Text('Resumo das preferências registradas pela gestante durante a conversa com a Petita.'),
               const SizedBox(height: 8),
@@ -370,7 +375,7 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
             ..._questions.where((q) => answerMap.containsKey(q.id)).map((q) => SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(q.section, style: const TextStyle(color: AppColors.primaryPink, fontSize: 18, fontWeight: FontWeight.w900)),
               const SizedBox(height: 5),
-              Text(q.id == 'dpp' ? 'Data provável do parto (DPP)' : q.id == 'semanas_gestacao' ? 'Idade gestacional' : q.question, style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(q.id == 'dpp' ? 'Data provável do parto (DPP)' : q.id == 'semanas_gestacao' ? 'Idade gestacional' : (q.reportTitle ?? q.question), style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
               Text(answerMap[q.id] ?? 'Não informado', key: ValueKey('saved_answer_${q.id}'), style: const TextStyle(color: AppColors.textPrimary)),
               if (q.id == 'dpp' && dppNeedsReview)
