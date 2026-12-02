@@ -2,6 +2,7 @@ import 'institutional/protected_patient_store.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/birth_plan_answer.dart';
+import '../models/questionnaire_snapshot.dart';
 import 'gestational_age_service.dart';
 import '../models/consent_record.dart';
 import '../models/knowledge_document.dart';
@@ -87,9 +88,45 @@ class StorageService {
       (ProtectedPatientStore.patientKeys.contains(key) && (protectionRequired || protectedStore != null))
           ? _protectedWrite(key,null) : _confirm(prefs, () => prefs.remove(key), () => !prefs.containsKey(key));
 
-  Future<void> saveAnswers(List<BirthPlanAnswer> answers) => _serialize(() async {
+  // Store the instrument and answers in the same protected record. A version
+  // change cannot leave existing answers attached to a different questionnaire.
+  Future<QuestionnaireSnapshot?> loadQuestionnaireSnapshot() async {
     final prefs = await SharedPreferences.getInstance();
-    await _putString(prefs, _answersKey, jsonEncode(answers.map((a) => a.toJson()).toList()));
+    final raw = _read(prefs, _answersKey);
+    if (raw is! String) return null;
+    dynamic decoded;
+    try { decoded = jsonDecode(raw); } on FormatException { return null; }
+    if (decoded is! Map || !decoded.containsKey('questionnaire')) return null;
+    try {
+      return QuestionnaireSnapshot.fromJson(Map<String, dynamic>.from(decoded['questionnaire'] as Map));
+    } catch (_) {
+      throw LocalPersistenceException();
+    }
+  }
+
+  Future<void> _writeAnswers(List<BirthPlanAnswer> answers, QuestionnaireSnapshot? snapshot) async {
+    final prefs = await SharedPreferences.getInstance();
+    final values = answers.map((a) => a.toJson()).toList();
+    if (snapshot != null && answers.any((a) => !snapshot.questions.any((q) => q.id == a.questionId))) {
+      throw LocalPersistenceException();
+    }
+    await _putString(prefs, _answersKey, jsonEncode(snapshot == null ? values : {
+      'questionnaire': snapshot.toJson(), 'answers': values,
+    }));
+  }
+
+  Future<void> saveAnswers(List<BirthPlanAnswer> answers) => _serialize(() async {
+    await _writeAnswers(answers, await loadQuestionnaireSnapshot());
+  });
+
+  Future<void> pinNewQuestionnaire(QuestionnaireSnapshot snapshot) => _serialize(() async {
+    if ((await loadAnswers()).isNotEmpty || (await loadConsultationPending()).isNotEmpty ||
+        await loadQuestionnaireSnapshot() != null) throw LocalPersistenceException();
+    await _writeAnswers([], snapshot);
+  });
+
+  Future<void> saveRestoredPlan(List<BirthPlanAnswer> answers, QuestionnaireSnapshot? snapshot) => _serialize(() async {
+    await _writeAnswers(answers, snapshot);
   });
 
   /// Date input has an explicit meaning. A DUM is never persisted as a DPP.
@@ -126,7 +163,7 @@ class StorageService {
         }
       }
       final prefs = await SharedPreferences.getInstance();
-      await _putString(prefs, _answersKey, jsonEncode(updated.map((a) => a.toJson()).toList()));
+      await _writeAnswers(updated, await loadQuestionnaireSnapshot());
       final pending = await loadConsultationPending();
       if (pending.any(resolved.contains)) {
         pending.removeAll(resolved);
@@ -141,7 +178,16 @@ class StorageService {
     try {
       final raw = _read(prefs, _answersKey);
       if (raw == null) return [];
-      final data = jsonDecode(raw as String) as List<dynamic>;
+      final decoded = jsonDecode(raw as String);
+      if (decoded is Map && decoded.containsKey('questionnaire')) {
+        try {
+          final snapshot = QuestionnaireSnapshot.fromJson(Map<String, dynamic>.from(decoded['questionnaire'] as Map));
+          final data = (decoded['answers'] as List).map((item) => BirthPlanAnswer.fromJson(Map<String, dynamic>.from(item as Map))).toList();
+          if (data.any((a) => !snapshot.questions.any((q) => q.id == a.questionId))) throw LocalPersistenceException();
+          return data;
+        } catch (_) { throw LocalPersistenceException(); }
+      }
+      final data = decoded as List<dynamic>;
       return data.map((item) => BirthPlanAnswer.fromJson(item as Map<String, dynamic>)).toList();
     } on FormatException {
       return [];
