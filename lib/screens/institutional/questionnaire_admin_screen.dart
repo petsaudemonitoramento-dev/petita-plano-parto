@@ -30,7 +30,7 @@ class _QuestionnaireAdminScreenState extends State<QuestionnaireAdminScreen> {
   Future<void> _load() async {
     setState(() { _busy = true; _error = null; });
     try {
-      final profile = await widget.api.getMe();
+      final profile = await widget.api.loadProfile();
       if (profile.length != 1 || profile.single['role'] != 'admin') throw const NeonApiException(403);
       final history = await widget.api.listQuestionnaireVersions();
       final published = history.firstWhere((row) => row['published'] == true);
