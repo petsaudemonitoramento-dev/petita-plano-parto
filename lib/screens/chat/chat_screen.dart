@@ -1,5 +1,10 @@
+import '../../widgets/local_persistence_feedback.dart';
+import '../../widgets/petita_appearance.dart';
+import '../../widgets/petita_animated_mascot.dart';
+import '../../widgets/account_header_menu.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import '../../config/app_routes.dart';
@@ -14,9 +19,13 @@ import '../../services/birth_plan_explanations.dart';
 import '../../services/chatbot_service.dart';
 import '../../services/faq_search_service.dart';
 import '../../services/storage_service.dart';
-import '../../services/supabase_service.dart';
+import '../../services/institutional/question_service.dart';
+import '../../services/institutional/runtime.dart';
+import '../../services/institutional/institutional_auth.dart';
 
 enum _PlanStartChoice { resume, restart, summary }
+
+enum _PlanAnimationScene { welcome, dueDate, observations, completion }
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
@@ -31,15 +40,83 @@ class _ChatScreenState extends State<ChatScreen> {
   final _cardScrollController = ScrollController();
   final _inputFocusNode = FocusNode();
   final _storage = StorageService();
-  final _online = SupabaseService();
+  final _online = InstitutionalQuestionService();
   late final ChatbotService _chatbot;
+  late final InstitutionalAuth? _auth;
+  TreatmentPreferences? _treatment;
+  String? _treatmentAcknowledgement;
+  String get _conversationScope => _auth?.signedIn == true ? 'account:${_auth!.subject}' : 'guest';
+  TreatmentPreferences? get _currentTreatment => _treatment?.conversationScope == _conversationScope ? _treatment : null;
+  void _onAuthChanged() {
+    if (!mounted) return;
+    setState(() {
+      if (_treatment?.conversationScope != _conversationScope) {
+        _treatment = null;
+        _treatmentAcknowledgement = null;
+      }
+    });
+  }
+
+  String _address({required String neutral, required String feminine, required String masculine, required String inclusive}) =>
+      _currentTreatment?.address(neutral: neutral, feminine: feminine, masculine: masculine, inclusive: inclusive) ?? neutral;
+
+  // Keep canonical question identifiers and answer values unchanged.
+  // Only the wording shown/read to the person is adapted.
+  String _displayWording(String value) {
+    final choices = <String, List<String>>{
+      'Dados da gestante': ['Seus dados', 'Seus dados', 'Seus dados', 'Seus dados'],
+      'Sentir-me segura': ['Sentir segurança', 'Sentir-me segura', 'Sentir-me seguro', 'Sentir-me segure'],
+      'permanecer acompanhada durante': ['ter companhia durante', 'permanecer acompanhada durante', 'permanecer acompanhado durante', 'ter companhia durante'],
+      'ficar sozinha em alguns momentos': ['ficar sem companhia em alguns momentos', 'ficar sozinha em alguns momentos', 'ficar sozinho em alguns momentos', 'ficar sem companhia em alguns momentos'],
+      'Sentada': ['Posição sentada', 'Sentada', 'Sentado', 'Posição sentada'],
+      'Deitada de lado': ['Posição lateral', 'Deitada de lado', 'Deitado de lado', 'Posição lateral'],
+      'Semi-sentada': ['Posição semissentada', 'Semi-sentada', 'Semi-sentado', 'Posição semissentada'],
+      'Deitada de costas': ['Posição de costas', 'Deitada de costas', 'Deitado de costas', 'Posição de costas'],
+      'Você deseja ser informada antes': ['Você deseja receber informações antes', 'Você deseja ser informada antes', 'Você deseja ser informado antes', 'Você deseja receber informações antes'],
+      'desejo ser informada antes': ['desejo receber informações antes', 'desejo ser informada antes', 'desejo ser informado antes', 'desejo receber informações antes'],
+      'Ser informada': ['Receber informações', 'Ser informada', 'Ser informado', 'Receber informações'],
+      'Quando mãe e bebê estão bem': ['Quando você e o bebê estão bem', 'Quando você e o bebê estão bem', 'Quando você e o bebê estão bem', 'Quando você e o bebê estão bem'],
+    };
+    for (final entry in choices.entries) {
+      value = value.replaceAll(entry.key, _address(neutral: entry.value[0], feminine: entry.value[1], masculine: entry.value[2], inclusive: entry.value[3]));
+    }
+    return value;
+  }
+
+  Future<void> _loadTreatment() async {
+    final scope = _conversationScope;
+    final value = await _storage.loadTreatmentPreferences();
+    if (!mounted || scope != _conversationScope) return;
+    _treatment = value?.conversationScope == scope ? value : null;
+  }
 
   List<ChatMessage> _messages = [];
   List<BirthPlanQuestion> _questions = [];
   List<BirthPlanAnswer> _answers = [];
   int _currentQuestion = -1;
   bool _loading = true;
+  bool _showFirstIntro = false;
+  bool _showDueIntro = false;
+  bool _firstIntroPlayed = false;
+  bool _observationIntroPlayed = false;
+  bool _showObservationIntro = false;
+  bool _showCompletionIntro = false;
+  bool _completionPlayed = false;
+  final _visitedQuestions = <String>{};
+  Set<String> _deferredQuestions = {};
+  bool _revisiting = false;
+  String _initialDraft = '';
+  Set<String> _initialSelections = {};
+  bool _initialKnownDpp = false;
+  List<String> _savedValues = [];
+  bool get _draftChanged => _controller.text != _initialDraft ||
+      !setEquals(_multiSelection, _initialSelections) ||
+      (_isDppInput && (_useKnownDpp != _initialKnownDpp || _calculatedDpp != null));
+  bool get _canMove => !_answering && !_petitaSearching && !_sceneVisible && !_awaitingPronouns;
+  bool get _currentDeferred => _currentQuestion >= 0 && _currentQuestion < _questions.length && _deferredQuestions.contains(_questions[_currentQuestion].id);
+  bool get _sceneVisible => _showFirstIntro || _showDueIntro || _showObservationIntro || _showCompletionIntro;
   bool _answering = false;
+  bool _confirmingSelection = false;
   bool _textInputEnabled = true;
   bool _awaitingPronouns = false;
   bool _pronounCustomInput = false;
@@ -47,6 +124,38 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _showCardExplanation = false;
   bool _writingModeSelected = false;
   String? _cardFeedback;
+  String? _dppError;
+  bool _useKnownDpp = false;
+  String? _calculatedDpp;
+  String? _enteredDum;
+  String get _dateQuestion => _useKnownDpp
+      ? 'Qual é a Data Provável do Parto (DPP) informada no seu pré-natal?'
+      : 'Você se lembra do primeiro dia da sua última menstruação (DUM)?';
+  String _dueDateMessage(String date) =>
+      'Que momento especial! 💜 Pela data da sua última menstruação, a previsão para a chegada do seu bebê é $date. Essa é uma estimativa; confirme a data com a equipe de pré-natal.';
+  void _changeDateMode(bool knownDpp) {
+    if (_answering || _petitaSearching) return;
+    _controller.clear();
+    setState(() {
+      _useKnownDpp = knownDpp;
+      _showDueIntro = false;
+      _calculatedDpp = null;
+      _enteredDum = null;
+      _dppError = null;
+      _textInputEnabled = true;
+      _writingModeSelected = true;
+    });
+    _resetCardScrollToTop();
+  }
+  Future<void> _confirmCalculatedDpp() async {
+    final due = _calculatedDpp;
+    final dum = _enteredDum;
+    if (due == null || dum == null || !_isDppInput || _answering || _petitaSearching || _sceneVisible) return;
+    // Persist through the source-aware date path, not the raw text-answer path.
+    await _answerCurrentQuestion([due], dumSource: dum);
+  }
+  bool get _isDppInput => !_awaitingPronouns && _currentQuestion >= 0 &&
+      _currentQuestion < _questions.length && _questions[_currentQuestion].id == 'dpp';
   final FlutterTts _tts = FlutterTts();
   bool _readingVoice = false;
   int _typingDots = 1;
@@ -58,6 +167,8 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     _chatbot = ChatbotService(FaqSearchService());
+    _auth = InstitutionalRuntime.instance?.auth;
+    _auth?.addListener(_onAuthChanged);
     _tts.setCompletionHandler(() {
       if (mounted) setState(() => _readingVoice = false);
     });
@@ -69,6 +180,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    _auth?.removeListener(_onAuthChanged);
     _typingTimer?.cancel();
     _tts.stop();
     _controller.dispose();
@@ -99,7 +211,9 @@ class _ChatScreenState extends State<ChatScreen> {
   Future<void> _init() async {
     _questions = await BirthPlanFlowService().loadQuestions();
     _answers = await _storage.loadAnswers();
-    _messages = [_chatbot.welcome()];
+    await _loadTreatment();
+    if (!mounted) return;
+    _messages = [_chatbot.welcome(treatment: _currentTreatment)];
     if (mounted) setState(() => _loading = false);
     _scrollToBottom();
   }
@@ -124,14 +238,43 @@ class _ChatScreenState extends State<ChatScreen> {
 
   String get _currentSectionName {
     if (_currentQuestion < 0 || _questions.isEmpty) return 'Conversa com a Petita';
-    return _questions[_currentQuestion].section;
+    return _displayWording(_questions[_currentQuestion].section);
   }
 
   Future<void> _send([String? override]) async {
-    if (_petitaSearching || _answering) return;
-    final text = (override ?? _controller.text).trim();
-    if (text.isEmpty) return;
+    if (_petitaSearching || _answering || _sceneVisible) return;
+    var text = (override ?? _controller.text).trim();
     if (!_textInputEnabled && override == null) return;
+    if (_isDppInput) {
+      final normalized = GestationalAgeService.normalizeDpp(text);
+      if (normalized == null) {
+        setState(() => _dppError = 'Informe uma data válida no formato DD/MM/AAAA.');
+        return;
+      }
+      text = normalized;
+      if (!_useKnownDpp) {
+        final due = GestationalAgeService.dppFromDum(text);
+        if (due == null) {
+          setState(() => _dppError = 'Confira a data da última menstruação ou informe a DPP do pré-natal.');
+          return;
+        }
+        _inputFocusNode.unfocus();
+        _controller.clear();
+        setState(() {
+          _enteredDum = text;
+          _calculatedDpp = due;
+          _showDueIntro = !_revisiting && !MediaQuery.of(context).disableAnimations;
+          _dppError = null;
+          _textInputEnabled = false;
+          _writingModeSelected = false;
+        });
+        _resetCardScrollToTop();
+        return;
+      }
+      setState(() => _dppError = null);
+      _inputFocusNode.unfocus();
+    }
+    if (text.isEmpty) return;
     _controller.clear();
 
     if (_awaitingPronouns) {
@@ -141,19 +284,9 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     if (_currentQuestion >= 0) {
-      final question = _questions[_currentQuestion];
-      if (question.id == 'dpp' && GestationalAgeService.parseDpp(text) == null) {
-        _controller.text = text;
-        setState(() => _messages.add(const ChatMessage(
-          text: 'Essa data não parece válida. Digite sua DPP no formato dia/mês/ano, por exemplo 18/11/2026.',
-          isUser: false,
-        )));
-        _scrollToBottom();
-        return;
-      }
       final q = _questions[_currentQuestion];
       if (q.multiple) {
-        final values = {..._multiSelection, text}.toList();
+        final values = {..._multiSelection, ...(text == _initialDraft.trim() && _initialDraft.isNotEmpty ? _savedValues.where((v) => !q.options.contains(v)) : [text])}.toList();
         setState(() => _messages.add(ChatMessage(text: values.join(', '), isUser: true)));
         await _answerCurrentQuestion(values);
       } else {
@@ -171,8 +304,8 @@ class _ChatScreenState extends State<ChatScreen> {
       await _startPlanFlow();
       return;
     }
-    if (text == 'Criar cadastro local' || text == 'Abrir cadastro' || text == 'Perfil da gestante') {
-      Navigator.pushNamed(context, AppRoutes.profile);
+    if (text == 'Minha conta' || text == 'Criar cadastro local' || text == 'Abrir cadastro' || text == 'Perfil da gestante') {
+      Navigator.pushNamed(context, AppRoutes.institutional, arguments: _auth?.signedIn == true ? 'manage' : 'login');
       return;
     }
     if (text == 'Enviar dúvida à UBS' || text == 'Ainda tenho dúvida') {
@@ -182,6 +315,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (text == 'Resposta satisfatória' || text == 'Essa resposta ajudou') {
       _pendingUbsQuestion = null;
       setState(() => _messages.add(const ChatMessage(
+            addressByName: true,
             text: 'Que bom! Fico feliz em ajudar. Se surgir outra dúvida, pode me chamar novamente.',
             isUser: false,
             options: ['Montar meu plano', 'Ver meu plano'],
@@ -204,7 +338,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     _setPetitaSearching(true);
     try {
-      final reply = await _chatbot.respond(text);
+      final reply = await _chatbot.respond(text, treatment: _currentTreatment);
       await Future.delayed(const Duration(milliseconds: 480));
       if (!mounted) return;
       setState(() => _messages.add(reply));
@@ -263,16 +397,24 @@ class _ChatScreenState extends State<ChatScreen> {
         return;
       }
       if (choice == _PlanStartChoice.restart) {
-        await _storage.clearAnswers();
+        if (!await confirmLocalChange(context, () => _storage.clearAnswers())) return;
         answers = [];
         restarting = true;
+        _treatment = null;
+        _treatmentAcknowledgement = null;
       }
     }
 
     if (!mounted) return;
     _answers = answers;
+    await _loadTreatment();
+    if (!mounted) return;
     final answeredIds = _answers.map((answer) => answer.questionId).toSet();
     final pending = await _storage.loadConsultationPending();
+    if (!mounted) return;
+    _deferredQuestions = pending;
+    _visitedQuestions.clear();
+    _completionPlayed = false;
     final next = _questions.indexWhere((question) => !answeredIds.contains(question.id) && !pending.contains(question.id));
     if (next < 0) {
       if (mounted) Navigator.pushNamed(context, AppRoutes.summary);
@@ -285,8 +427,17 @@ class _ChatScreenState extends State<ChatScreen> {
     _textInputEnabled = false;
     _controller.clear();
     setState(() {
-      if (restarting) _messages = [_chatbot.welcome()];
+      _showFirstIntro = false;
+      _showDueIntro = false;
+      _showObservationIntro = false;
+      _showCompletionIntro = false;
+      if (restarting) {
+        _firstIntroPlayed = false;
+        _observationIntroPlayed = false;
+        _messages = [_chatbot.welcome(treatment: _currentTreatment)];
+      }
       _messages.add(ChatMessage(
+        addressByName: true,
         text: restarting
             ? 'Vamos criar um novo Plano de Parto! 💜 As respostas do plano anterior foram apagadas deste dispositivo.'
             : 'Que bom que vamos construir esse plano! 💜 Aqui você pode pensar nas suas preferências com tranquilidade. Não existe resposta certa ou errada: o importante é que suas escolhas sejam ouvidas. Se algum termo parecer difícil, toque em “Quero entender melhor”.',
@@ -304,8 +455,14 @@ class _ChatScreenState extends State<ChatScreen> {
     _setPetitaSearching(false);
     final q = _questions[_currentQuestion];
     _multiSelection.clear();
+    _controller.clear();
     _showCardExplanation = false;
     _cardFeedback = null;
+    _dppError = null;
+    _useKnownDpp = false;
+    _showDueIntro = false;
+    _calculatedDpp = null;
+    _enteredDum = null;
     _writingModeSelected = false;
     if (_readingVoice) {
       try { await _tts.stop(); } catch (_) { /* Voice playback is optional. */ }
@@ -317,9 +474,42 @@ class _ChatScreenState extends State<ChatScreen> {
       options.add('Quero entender melhor');
     }
     final intro = _introForQuestion(q);
+    _savedValues = _answers.where((a) => a.questionId == q.id).expand((a) => a.values).toList();
+    _revisiting = !_visitedQuestions.add(q.id) || _savedValues.isNotEmpty || _deferredQuestions.contains(q.id);
     setState(() {
       _textInputEnabled = q.options.isEmpty || q.id == 'nome_gestante' || q.id == 'observacoes_finais';
       _writingModeSelected = _textInputEnabled;
+      if (_savedValues.isNotEmpty) {
+        if (q.id == 'dpp') {
+          _useKnownDpp = true;
+          _controller.text = _savedValues.first;
+          _textInputEnabled = _writingModeSelected = true;
+        } else if (q.multiple) {
+          _multiSelection.addAll(_savedValues.where(q.options.contains));
+          final custom = _savedValues.where((v) => !q.options.contains(v)).toList();
+          if (custom.isNotEmpty) {
+            _controller.text = custom.join('\n');
+            _textInputEnabled = _writingModeSelected = true;
+          }
+        } else if (!q.options.contains(_savedValues.first)) {
+          _controller.text = _savedValues.first;
+          _textInputEnabled = _writingModeSelected = true;
+        } else if (q.id == 'nome_gestante' || q.id == 'observacoes_finais') {
+          // The saved alternative is highlighted; it is not a typed answer.
+          _controller.clear();
+        }
+      }
+      _initialDraft = _controller.text;
+      _initialSelections = {..._multiSelection};
+      _initialKnownDpp = _useKnownDpp;
+      if (q.id == 'nome_gestante' && !_firstIntroPlayed && _answers.isEmpty && !MediaQuery.of(context).disableAnimations) {
+        _showFirstIntro = true;
+        _firstIntroPlayed = true;
+      }
+      if (q.id == 'observacoes_finais' && !_revisiting && !_observationIntroPlayed && !MediaQuery.of(context).disableAnimations) {
+        _showObservationIntro = true;
+        _observationIntroPlayed = true;
+      }
       if (intro.isNotEmpty && (_currentQuestion == 0 || _questions[_currentQuestion - 1].section != q.section)) {
         _messages.add(ChatMessage(text: intro, isUser: false));
       }
@@ -335,8 +525,8 @@ class _ChatScreenState extends State<ChatScreen> {
   String _introForQuestion(BirthPlanQuestion q) {
     final section = q.section.toLowerCase();
     if (q.id == 'nome_gestante') return 'Que bom ter você aqui! 💜 Vamos começar com calma. Primeiro, me conte algumas informações para identificar seu plano.';
-    if (q.id == 'ubs_referencia') return 'Obrigada por compartilhar essas informações comigo. 💗 Agora vamos identificar a UBS que acompanha você. Se não souber, tudo bem: podemos conversar sobre isso.';
-    if (section.contains('acompanhante')) return 'Você merece se sentir acolhida e acompanhada. 💜 Vamos conversar sobre quem você gostaria de ter ao seu lado nesse momento.';
+    if (q.id == 'ubs_referencia') return 'Agradeço por compartilhar essas informações comigo. 💗 Agora vamos identificar a UBS que acompanha você. Se não souber, tudo bem: podemos conversar sobre isso.';
+    if (section.contains('acompanhante')) return _address(neutral: 'Você merece receber acolhimento e companhia.', feminine: 'Você merece se sentir acolhida e acompanhada.', masculine: 'Você merece se sentir acolhido e acompanhado.', inclusive: 'Você merece receber acolhimento e companhia.') + ' 💜 Vamos conversar sobre quem você gostaria de ter ao seu lado nesse momento.';
     if (section.contains('trabalho')) return 'Cada parto tem seu próprio ritmo, e suas preferências importam. 🌷 Vamos conhecer algumas possibilidades para o trabalho de parto, sempre considerando sua segurança e a avaliação da equipe.';
     if (section.contains('alívio')) return 'É natural ter dúvidas sobre as sensações do parto. 💗 Existem formas diferentes de buscar conforto e aliviar a dor. Vou ajudar você a conhecer essas opções.';
     if (section.contains('nascimento')) return 'Estamos chegando a uma parte muito especial: o nascimento. 💜 Vamos registrar o que é importante para você nesse momento.';
@@ -373,11 +563,13 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _savePronouns(String pronouns) async {
-    await _storage.saveTreatmentPreferences(
-      TreatmentPreferences(pronouns: pronouns),
-    );
-    if (!mounted) return;
+    final scope = _conversationScope;
+    final preference = TreatmentPreferences(pronouns: pronouns, conversationScope: scope, includeInPdf: _currentTreatment?.includeInPdf ?? false);
+    if (!await confirmLocalChange(context, () => _storage.saveTreatmentPreferences(preference))) return;
+    if (!mounted || scope != _conversationScope) return;
     setState(() {
+      _treatment = preference;
+      _treatmentAcknowledgement = _address(neutral: 'Combinado! Vou respeitar sua preferência. 💜', feminine: 'Combinado! Quero que você se sinta acolhida aqui. 💜', masculine: 'Combinado! Quero que você se sinta acolhido aqui. 💜', inclusive: 'Combinado! Quero que você se sinta acolhide aqui. 💜');
       _messages.add(ChatMessage(
         text: pronouns.isEmpty ? 'Prefiro não informar' : pronouns,
         isUser: true,
@@ -389,56 +581,50 @@ class _ChatScreenState extends State<ChatScreen> {
     await _showCurrentQuestion();
   }
 
-  Future<void> _answerCurrentQuestion(List<String> values) async {
+  Future<void> _answerCurrentQuestion(List<String> values, {bool confirmSelection = false, String? dumSource}) async {
     if (_answering || _currentQuestion < 0) return;
     final q = _questions[_currentQuestion];
     final cleaned = values.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
     if (cleaned.isEmpty) return;
     _answering = true;
+    if (confirmSelection) setState(() { _confirmingSelection = true; _cardFeedback = null; });
+    final previousAnswers = List<BirthPlanAnswer>.from(_answers);
     try {
-      _answers.removeWhere((a) => a.questionId == q.id);
-      _answers.add(BirthPlanAnswer(questionId: q.id, values: cleaned));
-      String? gestationalEstimate;
-      if (q.id == 'dpp') {
-        gestationalEstimate = GestationalAgeService.estimate(cleaned.first);
-        _answers.removeWhere((a) => a.questionId == 'semanas_gestacao');
-        if (gestationalEstimate != null) {
-          _answers.add(BirthPlanAnswer(
-            questionId: 'semanas_gestacao',
-            values: [gestationalEstimate],
-          ));
-        }
-      }
-      await _storage.saveAnswers(_answers);
-      await _storage.resolveQuestionForConsultation(q.id);
+      _answers = q.id == 'dpp'
+          ? await _storage.savePlanDueDate(dumSource ?? cleaned.first, fromDum: dumSource != null)
+          : await _storage.savePlanAnswer(q.id, cleaned);
+      _deferredQuestions = await _storage.loadConsultationPending();
+      final gestationalEstimate = q.id == 'dpp' ? GestationalAgeService.estimate(_answers.firstWhere((a) => a.questionId == 'dpp').values.first) : null;
       if (!mounted) return;
-
+      // Allow the confirmation color to be visible before leaving the card.
+      if (confirmSelection) await Future<void>.delayed(const Duration(milliseconds: 240));
+      if (!mounted) return;
+      _confirmingSelection = false;
+      _treatmentAcknowledgement = null;
+      _controller.clear();
+      _inputFocusNode.unfocus();
       _currentQuestion++;
       if (q.id == 'dpp' && gestationalEstimate != null &&
           _currentQuestion < _questions.length &&
           _questions[_currentQuestion].id == 'semanas_gestacao') {
         _currentQuestion++;
       }
-      if (q.id == 'nome_gestante' &&
-          await _storage.loadTreatmentPreferences() == null) {
+      if (q.id == 'nome_gestante' && _currentTreatment == null) {
         _showPronounsPrompt();
         return;
       }
       if (_currentQuestion >= _questions.length) {
-        setState(() => _messages.add(const ChatMessage(
-            text: 'Você conseguiu! 💜 Obrigada por compartilhar suas escolhas comigo. Seu Plano de Parto está pronto para ser revisado com calma. Você pode conferir as respostas, conversar com a equipe de saúde e gerar o PDF quando quiser.',
-            isUser: false,
-            options: ['Ver meu plano'],
-          )));
-        _currentQuestion = -1;
-        _multiSelection.clear();
-        _textInputEnabled = true;
-        _scrollToBottom();
+        _completePlan();
       } else {
         await _showCurrentQuestion();
       }
+    } on LocalPersistenceException {
+      try { _answers = await _storage.loadAnswers(); } catch (_) { _answers = previousAnswers; }
+      _controller.text = dumSource ?? cleaned.join(", ");
+      if (mounted) showLocalPersistenceError(context);
     } finally {
       _answering = false;
+      if (mounted) setState(() => _confirmingSelection = false);
     }
   }
 
@@ -462,7 +648,7 @@ class _ChatScreenState extends State<ChatScreen> {
       _messages.add(ChatMessage(text: result.question, isUser: true));
       if (hasRiskAlert) {
         _messages.add(const ChatMessage(
-          text: 'Atenção: pelos sinais informados, este canal não substitui atendimento presencial. Se você estiver com sintomas importantes ou insegura, procure uma maternidade, pronto atendimento ou serviço de urgência.',
+          text: 'Atenção: pelos sinais informados, este canal não substitui atendimento presencial. Se você estiver com sintomas importantes ou sentir insegurança, procure uma maternidade, pronto atendimento ou serviço de urgência.',
           isUser: false,
         ));
       }
@@ -470,9 +656,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
     _setPetitaSearching(true);
     try {
-      final reply = await _chatbot.respond(result.question, category: result.category);
+      final reply = await _chatbot.respond(result.question, category: result.category, treatment: _currentTreatment);
       final answerText = reply.text.contains('Ainda não encontrei uma resposta segura')
-          ? 'Eu não encontrei uma resposta suficientemente segura na minha base validada para essa dúvida. Posso encaminhar sua pergunta, de forma anônima, para a Equipe UBS vinculada ao seu perfil.'
+          ? 'Eu não encontrei uma resposta suficientemente segura na minha base validada para essa dúvida. Posso encaminhar sua pergunta, de forma pseudonimizada, para a Equipe UBS vinculada ao seu perfil.'
           : '${reply.text}\n\nEssa resposta foi satisfatória para você?';
 
       if (!mounted) return;
@@ -492,7 +678,7 @@ class _ChatScreenState extends State<ChatScreen> {
       await _showAccessRequiredDialog(
         title: 'Cadastro necessário',
         message:
-            'Para enviar uma dúvida à Equipe UBS, a paciente precisa estar cadastrada e conectada com e-mail e senha.\n\nVocê ainda pode conversar com a Petita, montar seu Plano de Parto e gerar o PDF offline, mas o envio de dúvidas para a UBS só funciona com cadastro online.',
+            'Para enviar uma dúvida à Equipe UBS, é necessário entrar em uma conta com e-mail e senha.\n\nVocê ainda pode conversar com a Petita, montar seu Plano de Parto e gerar o PDF offline, mas o envio de dúvidas para a UBS só funciona com cadastro online.',
       );
       return false;
     }
@@ -513,7 +699,7 @@ class _ChatScreenState extends State<ChatScreen> {
         await _showAccessRequiredDialog(
           title: 'Conta de paciente necessária',
           message:
-              'O envio de dúvidas é exclusivo para contas de paciente/gestante cadastradas.\n\nEntre com o e-mail e a senha da gestante no Perfil para continuar.',
+              'O envio de dúvidas é exclusivo para contas da área de gestação.\n\nEntre na sua conta para continuar.',
         );
         return false;
       }
@@ -561,15 +747,14 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
 
-    final profile = await _storage.loadProfile();
     final onlineProfile = await _online.loadOnlineProfile().catchError((_) => null);
-    final activeProfile = onlineProfile ?? profile;
+    final activeProfile = onlineProfile;
 
     if (!_online.isLoggedIn) {
       setState(() => _messages.add(const ChatMessage(
-            text: 'Para enviar uma dúvida à UBS, você precisa estar conectada em uma conta online usando e-mail e senha. Mesmo sem login, você ainda pode montar, editar e gerar seu Plano de Parto offline.',
+            text: 'Para enviar uma dúvida à UBS, você precisa entrar em uma conta online usando e-mail e senha. Mesmo sem login, você ainda pode montar, editar e gerar seu Plano de Parto offline.',
             isUser: false,
-            options: ['Perfil da gestante', 'Montar meu plano'],
+            options: ['Minha conta', 'Montar meu plano'],
           )));
       _scrollToBottom();
       return;
@@ -602,17 +787,19 @@ class _ChatScreenState extends State<ChatScreen> {
         warningSigns: pending.warningSigns,
         urgencyAcknowledged: pending.urgencyAcknowledged,
         expectedResponseNoticeAccepted: true,
+        ownUbsAcknowledged: true,
+        pseudonymizationAcknowledged: true,
       );
       final publicCode = data['public_code']?.toString() ?? 's/código';
       _pendingUbsQuestion = null;
       setState(() => _messages.add(ChatMessage(
-            text: 'Sua dúvida foi enviada de forma anonimizada para a Equipe UBS.\n\nCódigo da dúvida: $publicCode\n\nA equipe verá a dúvida, a UBS vinculada, a autopercepção de risco e os sinais informados, mas não verá seu nome, e-mail ou outros dados pessoais.',
+            text: 'Sua dúvida foi enviada de forma pseudonimizada para a Equipe UBS.\n\nCódigo da dúvida: $publicCode\n\nA equipe verá a dúvida, a UBS vinculada, a autopercepção de risco e os sinais informados, mas não verá seu nome, e-mail ou outros dados pessoais.',
             isUser: false,
             options: const ['Minhas dúvidas', 'Montar meu plano', 'Ver meu plano'],
           )));
     } catch (e) {
       setState(() => _messages.add(ChatMessage(
-            text: 'Não foi possível enviar sua dúvida agora. Verifique sua internet e tente novamente. Em caso de urgência, procure imediatamente um serviço de saúde.\n\nDetalhe técnico: $e',
+            text: 'Não foi possível enviar sua dúvida agora. Verifique sua internet e tente novamente. Em caso de urgência, procure imediatamente um serviço de saúde.\n\nSeus dados locais foram preservados.',
             isUser: false,
             options: const ['Sinais de atenção', 'Montar meu plano'],
           )));
@@ -639,7 +826,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _handleOption(String option) async {
-    if (_petitaSearching || _answering) return;
+    if (_petitaSearching || _answering || _sceneVisible) return;
     if (_awaitingPronouns) {
       if (option == 'Quero escrever outra forma') {
         setState(() {
@@ -647,7 +834,7 @@ class _ChatScreenState extends State<ChatScreen> {
           _textInputEnabled = true;
           _writingModeSelected = true;
           _messages.add(const ChatMessage(
-            text: 'Escreva como prefere ser tratada ou tratado. Por exemplo: “Use apenas meu nome”.',
+            text: 'Escreva como prefere que a Petita se refira a você. Por exemplo: “Use apenas meu nome”.',
             isUser: false,
           ));
         });
@@ -672,7 +859,17 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (option == 'Escrever minha resposta' && _currentQuestion >= 0) {
-      _enableWritingMode();
+      if (_writingModeSelected) {
+        _inputFocusNode.unfocus();
+        // Keep the unsent draft for reactivation on this question only.
+        setState(() {
+          _writingModeSelected = false;
+          _textInputEnabled = false;
+          _cardFeedback = null;
+        });
+      } else {
+        _enableWritingMode();
+      }
       return;
     }
     if (option == 'Quero entender melhor' && _currentQuestion >= 0) {
@@ -700,8 +897,8 @@ class _ChatScreenState extends State<ChatScreen> {
       Navigator.pushNamed(context, AppRoutes.myQuestions);
       return;
     }
-    if (option == 'Perfil da gestante' || option == 'Abrir cadastro' || option == 'Criar cadastro local') {
-      Navigator.pushNamed(context, AppRoutes.profile);
+    if (option == 'Minha conta' || option == 'Perfil da gestante' || option == 'Abrir cadastro' || option == 'Criar cadastro local') {
+      Navigator.pushNamed(context, AppRoutes.institutional, arguments: _auth?.signedIn == true ? 'manage' : 'login');
       return;
     }
 
@@ -739,7 +936,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (_currentQuestion >= 0 && _questions[_currentQuestion].multiple) {
       if (option == 'Concluir seleção') {
-        if (_multiSelection.isEmpty) {
+        if (_reviewMultipleValues().isEmpty) {
           setState(() {
             _cardFeedback = 'Selecione pelo menos uma opção ou toque em “Escrever minha resposta”.';
             _messages.add(ChatMessage(
@@ -753,8 +950,9 @@ class _ChatScreenState extends State<ChatScreen> {
           _scrollToBottom();
           return;
         }
-        setState(() => _messages.add(ChatMessage(text: _multiSelection.join(', '), isUser: true)));
-        _answerCurrentQuestion(_multiSelection.toList());
+        final values = _reviewMultipleValues();
+        setState(() => _messages.add(ChatMessage(text: values.join(', '), isUser: true)));
+        await _answerCurrentQuestion(values, confirmSelection: true);
         return;
       }
       setState(() {
@@ -773,6 +971,118 @@ class _ChatScreenState extends State<ChatScreen> {
     _send(option);
   }
 
+
+  List<String> _reviewMultipleValues() {
+    final typed = _writingModeSelected ? _controller.text.trim() : _initialDraft.trim();
+    final custom = typed == _initialDraft.trim() && _initialDraft.isNotEmpty
+        ? _savedValues.where((v) => !_questions[_currentQuestion].options.contains(v))
+        : [if (typed.isNotEmpty) typed];
+    return {..._multiSelection, ...custom}.toList();
+  }
+
+  int _adjacentQuestion(int direction) {
+    var target = _currentQuestion + direction;
+    if (target >= 0 && target < _questions.length &&
+        _questions[target].id == 'semanas_gestacao' && _weeksCalculatedAutomatically) {
+      target += direction;
+    }
+    return target;
+  }
+
+  Future<void> _previousQuestion() async {
+    if (!_canMove || _adjacentQuestion(-1) < 0) return;
+    if (_draftChanged) {
+      final discard = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Descartar alterações não salvas?'),
+        content: const Text('As respostas já salvas serão mantidas. O texto ou as escolhas ainda não confirmados nesta pergunta serão descartados.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Continuar editando')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Voltar sem salvar')),
+        ],
+      ));
+      if (!mounted || discard != true || !_canMove) return;
+    }
+    _inputFocusNode.unfocus();
+    _treatmentAcknowledgement = null;
+    _currentQuestion = _adjacentQuestion(-1);
+    await _showCurrentQuestion();
+  }
+
+  Future<void> _nextQuestion() async {
+    if (!_canMove) return;
+    final q = _questions[_currentQuestion];
+    if (_calculatedDpp != null) {
+      await _confirmCalculatedDpp();
+      return;
+    }
+    if (_draftChanged || (_savedValues.isEmpty && !_currentDeferred)) {
+      if (_isDppInput) {
+        if (_controller.text.trim().isNotEmpty) await _send();
+      } else if (q.multiple) {
+        final values = _reviewMultipleValues();
+        if (values.isNotEmpty) await _answerCurrentQuestion(values, confirmSelection: true);
+      } else if (_controller.text.trim().isNotEmpty) {
+        await _send();
+      }
+      return;
+    }
+    if (_savedValues.isEmpty && !_currentDeferred) return;
+    _inputFocusNode.unfocus();
+    _treatmentAcknowledgement = null;
+    _currentQuestion = _adjacentQuestion(1);
+    if (_currentQuestion >= _questions.length) {
+      _completePlan(deferredLast: _savedValues.isEmpty && _deferredQuestions.contains(q.id));
+    } else {
+      await _showCurrentQuestion();
+    }
+  }
+
+  Widget _questionNavigation() {
+    final enabled = _canMove;
+    final q = _questions[_currentQuestion];
+    final next = _calculatedDpp != null || (_textInputEnabled && _controller.text.trim().isNotEmpty) ||
+        (q.multiple && _reviewMultipleValues().isNotEmpty) || (!_draftChanged && (_savedValues.isNotEmpty || _currentDeferred));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Divider(height: 20),
+      if (_currentDeferred && _savedValues.isEmpty)
+        const Text('Esta pergunta está reservada para a próxima consulta.', style: TextStyle(fontSize: 12)),
+      // Buttons share the actual width of the speech card, not the screen.
+      // Compact cards use stacked icon/label inside each touch target.
+      LayoutBuilder(builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final compact = constraints.maxWidth < 340 * scale;
+        Widget navigationButton({required Key key, required String label,
+          required IconData icon, required VoidCallback? onPressed, bool trailing = false}) {
+          final text = Text(label, textAlign: TextAlign.center, softWrap: true);
+          final symbol = Icon(icon, size: 20);
+          return TextButton(key: key, onPressed: onPressed,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            ),
+            child: compact
+              ? Column(mainAxisSize: MainAxisSize.min, children: [symbol, const SizedBox(height: 2), text])
+              : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  if (!trailing) symbol,
+                  const SizedBox(width: 4),
+                  Flexible(child: text),
+                  const SizedBox(width: 4),
+                  if (trailing) symbol,
+                ]),
+          );
+        }
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: navigationButton(key: const Key('petita_previous_question'),
+            label: 'Anterior', icon: Icons.chevron_left,
+            onPressed: enabled && _adjacentQuestion(-1) >= 0 ? _previousQuestion : null)),
+          const SizedBox(width: 4),
+          Expanded(child: navigationButton(key: const Key('petita_next_question'),
+            label: 'Próxima', icon: Icons.chevron_right, trailing: true,
+            onPressed: enabled && next ? _nextQuestion : null)),
+        ]);
+      }),
+    ]);
+  }
 
   void _resetCardScrollToTop() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -849,8 +1159,10 @@ class _ChatScreenState extends State<ChatScreen> {
       await _tts.setSpeechRate(0.46);
       final q = _questions[_currentQuestion];
       final text = [
-        q.question,
-        if (q.options.isNotEmpty) 'Alternativas: ${q.options.join('. ')}.',
+        if (q.id == 'dpp')
+          _calculatedDpp == null ? _dateQuestion : _dueDateMessage(_calculatedDpp!)
+        else _displayWording(q.question),
+        if (q.options.isNotEmpty) 'Alternativas: ${q.options.map(_displayWording).join('. ')}.',
         if (_showCardExplanation)
           BirthPlanExplanations.forQuestion(q.id) ?? '',
       ].join(' ');
@@ -867,16 +1179,20 @@ class _ChatScreenState extends State<ChatScreen> {
   bool get _canDeferCurrentQuestion {
     if (_currentQuestion < 0 || _currentQuestion >= _questions.length) return false;
     const administrative = {'nome_gestante', 'ubs_referencia', 'dpp', 'semanas_gestacao'};
-    return !administrative.contains(_questions[_currentQuestion].id);
+    return _savedValues.isEmpty && !administrative.contains(_questions[_currentQuestion].id);
   }
 
-  Future<void> _deferCurrentQuestion() async {
-    if (_answering || !_canDeferCurrentQuestion) return;
+  Future<void> _deferCurrentQuestion({bool unknownDate = false}) async {
+    if (_answering || _petitaSearching || (!_canDeferCurrentQuestion && !(unknownDate && _isDppInput))) return;
     _answering = true;
     try {
       final q = _questions[_currentQuestion];
-      await _storage.deferQuestionForConsultation(q.id);
+      if (_savedValues.isNotEmpty) return;
+      if (!await confirmLocalChange(context, () => _storage.deferQuestionForConsultation(q.id))) return;
+      _deferredQuestions.add(q.id);
       if (!mounted) return;
+      _controller.clear();
+      _inputFocusNode.unfocus();
       setState(() {
         _messages.add(ChatMessage(
           text: 'Vou conversar sobre esta pergunta na próxima consulta.',
@@ -887,61 +1203,100 @@ class _ChatScreenState extends State<ChatScreen> {
         _textInputEnabled = false;
       });
       if (_currentQuestion >= _questions.length) {
-        setState(() {
-          _messages.add(const ChatMessage(
-            text: 'Seu roteiro está pronto. As perguntas deixadas para a próxima consulta estão em Meu Plano de Parto; não foram registradas como escolhas.',
-            isUser: false,
-            options: ['Ver meu plano'],
-          ));
-          _currentQuestion = -1;
-          _textInputEnabled = true;
-        });
+        _completePlan(deferredLast: true);
       } else {
         await _showCurrentQuestion();
       }
     } finally {
       _answering = false;
+      if (mounted) setState(() {});
     }
   }
 
 
 
-  // Um unico painel centralizado, com margens que diminuem nos celulares
-  // estreitos. O conteudo cresce verticalmente e rola: nunca e comprimido
-  // a uma altura fixa nem cortado quando o tamanho da fonte aumenta.
-  Widget _buildAdaptivePanel({required Widget child}) {
+  void _completePlan({bool deferredLast = false}) {
+    if (!mounted) return;
+    final text = deferredLast
+        ? 'Seu roteiro está pronto. As perguntas deixadas para a próxima consulta estão em Meu Plano de Parto; não foram registradas como escolhas.'
+        : _address(neutral: 'Você conseguiu!', feminine: 'Parabéns, você está pronta para revisar suas escolhas!', masculine: 'Parabéns, você está pronto para revisar suas escolhas!', inclusive: 'Parabéns por chegar até aqui!') + ' 💜 Agradeço por compartilhar suas escolhas comigo. Seu Plano de Parto está pronto para ser revisado com calma. Você pode conferir as respostas, conversar com a equipe de saúde e gerar o PDF quando quiser.';
+    setState(() {
+      _messages.add(ChatMessage(addressByName: true, text: text, isUser: false, options: const ['Ver meu plano']));
+      _currentQuestion = -1;
+      _multiSelection.clear();
+      _textInputEnabled = true;
+      _showFirstIntro = false;
+      _showDueIntro = false;
+      _showObservationIntro = false;
+      _showCompletionIntro = !_completionPlayed && !MediaQuery.of(context).disableAnimations;
+      _completionPlayed = true;
+    });
+    if (!_showCompletionIntro) _scrollToBottom();
+  }
+
+  void _finishObservationIntro() {
+    if (!mounted || !_showObservationIntro) return;
+    setState(() => _showObservationIntro = false);
+    _resetCardScrollToTop();
+  }
+
+  void _finishCompletionIntro({bool openSummary = false}) {
+    if (!mounted || !_showCompletionIntro) return;
+    setState(() => _showCompletionIntro = false);
+    _scrollToBottom();
+    if (openSummary && ModalRoute.of(context)?.isCurrent != false) {
+      Navigator.pushNamed(context, AppRoutes.summary);
+    }
+  }
+
+  Widget _navigationHeader() => _ChatHeader(
+    auth: _auth, progress: _progress, currentSection: _currentSectionName,
+    inPlanFlow: _currentQuestion >= 0,
+    currentStep: _visibleCurrentStep, totalSteps: _visibleTotalSteps,
+  );
+
+  // Single portrait per question; the navigation header scrolls with the card.
+  Widget _buildAdaptivePanel({required Widget child, required String section}) {
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
-      final compact = width < 360;
-      final lowHeight = MediaQuery.sizeOf(context).height < 700;
-      final outer = compact ? 8.0 : width < 430 ? 12.0 : 20.0;
-      final inner = compact ? 12.0 : width < 430 ? 16.0 : 24.0;
+      final outer = width < 360 ? 8.0 : width < 430 ? 12.0 : 20.0;
       return SingleChildScrollView(
         key: const Key('petita_cards_scroll'),
         controller: _cardScrollController,
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: EdgeInsets.fromLTRB(
-          outer, lowHeight ? 8 : 16, outer, 20,
-        ),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 660),
-            child: Material(
-              color: Colors.white,
-              elevation: 1.5,
-              borderRadius: BorderRadius.circular(compact ? 18 : 24),
-              child: Container(
-                width: double.infinity,
-                padding: EdgeInsets.all(inner),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(compact ? 18 : 24),
-                  border: Border.all(color: const Color(0xFFEDE3F8)),
-                ),
-                child: child,
-              ),
+        padding: EdgeInsets.fromLTRB(outer, 4, outer, 20),
+        child: Center(child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 660),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _navigationHeader(),
+            Padding(
+              padding: const EdgeInsets.only(top: 5, bottom: 14),
+              child: Row(children: [
+                Flexible(child: Text(section.toUpperCase(), style: const TextStyle(
+                  color: AppColors.primaryPink, fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: .6))),
+                const SizedBox(width: 9),
+                const Expanded(child: Divider(color: AppColors.softGray)),
+              ]),
             ),
-          ),
-        ),
+            if (_petitaSearching)
+              _PetitaTypingBubble(dotCount: _typingDots, preparingQuestion: true)
+            else
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                _PetitaPortrait(size: width < 360 ? 38 : 50, key: const Key('petita_question_avatar'),
+                  pose: _readingVoice ? PetitaPose.falando : _calculatedDpp != null ? PetitaPose.feliz :
+                    _confirmingSelection ? PetitaPose.confirmando : _textInputEnabled ? PetitaPose.escutando : PetitaPose.base,
+                  active: true),
+                const SizedBox(width: 12),
+                Expanded(child: _PetitaSpeechSurface(
+                  key: const Key('petita_question_bubble'),
+                  padding: EdgeInsets.all(width < 360 ? 11 : 15),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    const _PetitaSpeaker(), const SizedBox(height: 7), child,
+                  ]),
+                )),
+              ]),
+          ]),
+        )),
       );
     });
   }
@@ -956,11 +1311,8 @@ class _ChatScreenState extends State<ChatScreen> {
       'Prefiro não informar',
     ];
     return _buildAdaptivePanel(
+      section: 'Preferência de tratamento',
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Text('COMO PREFERE SER TRATADA?', style: TextStyle(
-          fontWeight: FontWeight.bold, color: AppColors.primaryPink,
-        )),
-        const SizedBox(height: 10),
         const Text('Antes de continuar, como prefere que a Petita e a equipe se refiram a você?',
             style: TextStyle(fontSize: 19, height: 1.3, fontWeight: FontWeight.bold)),
         const SizedBox(height: 10),
@@ -983,6 +1335,153 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Widget _buildQuestionSupport({required String voiceLabel, required bool hasExplanation}) {
+    final style = TextButton.styleFrom(
+      foregroundColor: const Color(0xFF6F617F),
+      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      minimumSize: const Size(0, 44),
+      tapTargetSize: MaterialTapTargetSize.padded,
+    );
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Divider(height: 14),
+      Wrap(key: const Key('petita_question_support'), alignment: WrapAlignment.center,
+        spacing: 4, runSpacing: 0, children: [
+          TextButton.icon(key: const Key('petita_voice_button'), onPressed: _toggleQuestionVoice,
+            style: style,
+            icon: Icon(_readingVoice ? Icons.stop_circle_outlined : Icons.volume_up_outlined, size: 15),
+            label: Text(_readingVoice ? 'Parar leitura' : voiceLabel)),
+          if (hasExplanation)
+            TextButton.icon(onPressed: () => setState(() => _showCardExplanation = !_showCardExplanation),
+              style: style, icon: const Icon(Icons.lightbulb_outline, size: 15),
+              label: Text(_showCardExplanation ? 'Ocultar explicação' : 'Quero entender melhor')),
+        ]),
+    ]);
+  }
+
+  Widget _buildDateCard(BirthPlanQuestion q) {
+    final due = _calculatedDpp;
+    final palette = PetitaAppearanceScope.paletteOf(context);
+    return _buildAdaptivePanel(
+      section: _displayWording(q.section),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (_treatmentAcknowledgement != null) ...[
+          Text(_treatmentAcknowledgement!, style: const TextStyle(color: AppColors.petDarkBlue, height: 1.3)),
+          const SizedBox(height: 12),
+        ],
+        if (due == null) ...[
+          Text(_dateQuestion, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.petDarkBlue)),
+          const SizedBox(height: 9),
+          Text(_useKnownDpp
+            ? 'Use a data informada pela equipe de saúde, inclusive se foi definida por ultrassonografia.'
+            : 'Com essa data, posso calcular uma previsão para o nascimento do seu bebê. Digite o primeiro dia do último período menstrual. Se não tiver certeza, use a DPP do pré-natal.',
+            style: const TextStyle(height: 1.4, color: AppColors.textPrimary)),
+          const SizedBox(height: 14),
+          OutlinedButton(onPressed: () => _changeDateMode(!_useKnownDpp),
+            child: Text(_useKnownDpp ? 'Calcular pela última menstruação' : 'Já sei minha DPP pelo pré-natal', textAlign: TextAlign.center)),
+          if (_savedValues.isEmpty) TextButton(onPressed: () => _deferCurrentQuestion(unknownDate: true),
+            child: const Text('Não sei informar', textAlign: TextAlign.center)),
+        ] else ...[
+          const Text('Que momento especial! 💜', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.petDarkBlue)),
+          const SizedBox(height: 8),
+          Text('Pela data da sua última menstruação ($_enteredDum), a previsão para a chegada do seu bebê é:', style: const TextStyle(height: 1.4)),
+          const SizedBox(height: 12),
+          Semantics(liveRegion: true, child: Container(
+            padding: const EdgeInsets.all(15),
+            decoration: BoxDecoration(color: palette.soft, borderRadius: BorderRadius.circular(16)),
+            child: Column(children: [
+              Text(due, key: const Key('petita_calculated_dpp'), style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, color: palette.confirm), textAlign: TextAlign.center),
+              const Text('Data provável do parto', textAlign: TextAlign.center),
+            ]),
+          )),
+          const SizedBox(height: 10),
+          const Text('Essa é uma estimativa, não uma data garantida. Confirme com sua equipe de pré-natal.', style: TextStyle(height: 1.4, color: AppColors.textPrimary)),
+          const SizedBox(height: 14),
+          FilledButton(onPressed: _confirmCalculatedDpp,
+            style: FilledButton.styleFrom(backgroundColor: palette.confirm),
+            child: const Text('Confirmar e continuar', textAlign: TextAlign.center)),
+          TextButton(onPressed: () {
+            final previous = _enteredDum;
+            _changeDateMode(false);
+            if (previous != null) _controller.text = previous;
+          }, child: const Text('Corrigir a data informada', textAlign: TextAlign.center)),
+          TextButton(onPressed: () => _changeDateMode(true), child: const Text('Usar DPP do pré-natal', textAlign: TextAlign.center)),
+        ],
+        if (_showCardExplanation) const Padding(
+          padding: EdgeInsets.symmetric(vertical: 10),
+          child: Text('A DUM é o primeiro dia da última menstruação. Somamos 280 dias para estimar a DPP. Ciclos irregulares ou uma DUM incerta podem alterar a estimativa. Use a DPP definida pelo pré-natal quando disponível.')),
+        _buildQuestionSupport(voiceLabel: due == null ? 'Ouvir pergunta' : 'Ouvir previsão', hasExplanation: true),
+        _questionNavigation(),
+      ]),
+    );
+  }
+
+  void _finishFirstIntro() {
+    if (!mounted || !_showFirstIntro) return;
+    setState(() => _showFirstIntro = false);
+    _resetCardScrollToTop();
+  }
+
+  void _finishDueIntro() {
+    if (!mounted || !_showDueIntro) return;
+    setState(() => _showDueIntro = false);
+    _resetCardScrollToTop();
+  }
+
+  Widget _buildAnimationScene(_PlanAnimationScene scene) {
+    final palette = PetitaAppearanceScope.paletteOf(context);
+    final (sceneKey, motionKey, title, message, pose, label, finish) = switch (scene) {
+      _PlanAnimationScene.welcome => ('petita_intro_scene', 'first_intro_motion', 'Vamos começar?', _introForQuestion(_questions[_currentQuestion]), PetitaPose.acenando, 'Começar agora', _finishFirstIntro),
+      _PlanAnimationScene.dueDate => ('petita_due_intro_scene', 'due_intro_motion', 'Que momento especial!', 'Calculei uma previsão para a chegada do seu bebê! 💜 Vamos conferir a data com carinho.', PetitaPose.feliz, 'Ver previsão agora', _finishDueIntro),
+      _PlanAnimationScene.observations => ('petita_observations_scene', 'observations_motion', 'Sua voz é importante!', 'Você chegou até aqui! 💜 Antes de finalizar, este espaço é seu. Registre os desejos, preocupações ou necessidades que gostaria de compartilhar com a equipe de saúde ao apresentar seu Plano de Parto.', PetitaPose.escutando, 'Escrever minhas observações', _finishObservationIntro),
+      _PlanAnimationScene.completion => ('petita_completion_scene', 'completion_motion', 'Parabéns por chegar até aqui!', 'Seu Plano de Parto está pronto para revisão! 💜 Confira suas escolhas e as dúvidas que ficaram para a consulta. Você pode revisar o plano e gerar o PDF quando quiser.', PetitaPose.feliz, 'Ver meu plano', () => _finishCompletionIntro()),
+    };
+    final intro = ChatMessage(text: message, isUser: false, addressByName: true)
+        .textForAccount(signedIn: _auth?.signedIn == true, accountName: _auth?.user?['name']);
+    return SingleChildScrollView(
+      key: Key(sceneKey),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+      child: Center(child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _navigationHeader(),
+          const SizedBox(height: 20),
+          TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0.0, end: 1.0),
+            duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 3800),
+            key: ValueKey(motionKey),
+            onEnd: finish,
+            builder: (context, value, child) {
+              final entrance = Curves.easeOutCubic.transform((value * 5).clamp(0.0, 1.0).toDouble());
+              return Opacity(opacity: entrance,
+                child: Transform.translate(offset: Offset(0, 16 * (1 - entrance)), child: child));
+            },
+            child: Column(children: [
+              Container(width: 164, height: 164,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: palette.soft),
+                alignment: Alignment.center,
+                child: PetitaPortraitImage(size: 150, pose: pose)),
+              const SizedBox(height: 20),
+              Text(title, textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: palette.confirm)),
+              const SizedBox(height: 12),
+              Semantics(liveRegion: true, child: Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: palette.soft)),
+                child: Text(intro, textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 16, height: 1.5, color: Color(0xFF554665))))),
+            ]),
+          ),
+          const SizedBox(height: 20),
+          TextButton.icon(onPressed: scene == _PlanAnimationScene.completion ? () => _finishCompletionIntro(openSummary: true) : finish,
+            icon: const Icon(Icons.arrow_forward_rounded),
+            label: Text(label)),
+        ]),
+      )),
+    );
+  }
+
   Widget _buildQuestionCard() {
     final q = _questions[_currentQuestion];
     final options = <String>[
@@ -991,53 +1490,44 @@ class _ChatScreenState extends State<ChatScreen> {
       if (q.options.isNotEmpty) 'Escrever minha resposta',
     ];
     final explanation = BirthPlanExplanations.forQuestion(q.id);
+    if (q.id == 'dpp') return _buildDateCard(q);
     final compact = MediaQuery.sizeOf(context).width < 360;
+    final isSectionStart = _currentQuestion == 0 || _questions[_currentQuestion - 1].section != q.section;
+    final introduction = (isSectionStart || q.id == 'ubs_referencia') && !(q.id == 'nome_gestante' && _firstIntroPlayed) && !(q.id == 'observacoes_finais' && _observationIntroPlayed) ? _introForQuestion(q) : '';
+    final intro = ChatMessage(text: introduction, isUser: false, addressByName: true).textForAccount(signedIn: _auth?.signedIn == true, accountName: _auth?.user?['name']);
     return _buildAdaptivePanel(
+      section: _displayWording(q.section),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(q.section.toUpperCase(),
-              style: const TextStyle(
-                color: AppColors.primaryPink,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.5,
-              )),
-          const SizedBox(height: 9),
-          Text(q.question,
+          if (_treatmentAcknowledgement != null) ...[
+            Text(_treatmentAcknowledgement!, style: const TextStyle(color: AppColors.petDarkBlue, height: 1.3)),
+            const SizedBox(height: 14),
+          ],
+          if (introduction.isNotEmpty) ...[
+            Text(intro, style: const TextStyle(color: Color(0xFF6F617F), height: 1.4, fontSize: 14)),
+            const SizedBox(height: 9),
+          ],
+          Text(_displayWording(q.question),
               style: TextStyle(
-                fontSize: compact ? 19 : 21,
+                fontSize: compact ? 17 : 19,
                 height: 1.3,
                 fontWeight: FontWeight.w800,
                 color: AppColors.petDarkBlue,
               )),
           const SizedBox(height: 14),
-          OutlinedButton.icon(
-            key: const Key('petita_voice_button'),
-            onPressed: _toggleQuestionVoice,
-            style: OutlinedButton.styleFrom(
-              minimumSize: const Size(0, 48),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            ),
-            icon: Icon(_readingVoice ? Icons.stop_circle_outlined : Icons.volume_up_outlined),
-            label: Text(
-              _readingVoice ? 'Parar leitura' : 'Ouvir pergunta e alternativas',
-              textAlign: TextAlign.center,
-              softWrap: true,
-            ),
-          ),
-          const SizedBox(height: 16),
           ...options.map((option) {
-            final isSelected = (q.multiple && _multiSelection.contains(option)) ||
+            final isSelected = (q.multiple && _multiSelection.contains(option)) || (!q.multiple && _savedValues.contains(option)) ||
                 (option == 'Escrever minha resposta' && _writingModeSelected);
             return Padding(
               padding: const EdgeInsets.only(bottom: 9),
               child: _ChoicePill(
-                label: option,
+                label: _displayWording(option),
                 icon: isSelected && option == 'Escrever minha resposta'
                     ? Icons.check_circle_rounded
                     : (option == 'Concluir seleção'
                         ? Icons.check_circle_outline : _optionIcon(option)),
-                selected: isSelected,
+                selected: isSelected || (option == 'Concluir seleção' && _confirmingSelection),
                 primary: option == 'Concluir seleção',
                 help: false,
                 onTap: () => _handleOption(option),
@@ -1053,54 +1543,25 @@ class _ChatScreenState extends State<ChatScreen> {
           if (_writingModeSelected)
             Semantics(
               liveRegion: true,
-              child: Container(
-                key: const Key('petita_writing_confirmation'),
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF3EBFF),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.primaryPink.withAlpha(95)),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.check_circle, color: AppColors.primaryPink, size: 20),
-                    SizedBox(width: 9),
-                    Expanded(
-                      child: Text(
-                        'Modo escrita ativado. Digite abaixo e toque em enviar.',
-                        style: TextStyle(
-                          color: AppColors.petDarkBlue,
-                          fontSize: 13,
-                          height: 1.3,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
+              child: const Padding(
+                padding: EdgeInsets.fromLTRB(6, 0, 6, 10),
+                child: Text(
+                  'Modo escrita ativado. Digite sua resposta abaixo.',
+                  key: Key('petita_writing_confirmation'),
+                  style: TextStyle(
+                    color: Color(0xFF625772),
+                    fontSize: 13,
+                    height: 1.4,
+                    fontWeight: FontWeight.w400,
+                  ),
                 ),
               ),
             ),
-          if (explanation != null) ...[
-            TextButton.icon(
-              onPressed: () => setState(
-                  () => _showCardExplanation = !_showCardExplanation),
-              icon: const Icon(Icons.lightbulb_outline),
-              label: Text(
-                _showCardExplanation ? 'Ocultar explicação' : 'Quero entender melhor',
-                textAlign: TextAlign.center,
-              ),
-            ),
-            if (_showCardExplanation)
-              Semantics(
-                liveRegion: true,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(explanation,
-                      style: const TextStyle(height: 1.4)),
-                ),
-              ),
-          ],
+          if (explanation != null && _showCardExplanation)
+            Semantics(liveRegion: true, child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(explanation, style: const TextStyle(height: 1.4)),
+            )),
           if (_canDeferCurrentQuestion) ...[
             const Divider(height: 24),
             OutlinedButton.icon(
@@ -1120,6 +1581,8 @@ class _ChatScreenState extends State<ChatScreen> {
               style: TextStyle(fontSize: 12.5, color: AppColors.textPrimary),
             ),
           ],
+          _buildQuestionSupport(voiceLabel: 'Ouvir pergunta', hasExplanation: explanation != null),
+          _questionNavigation(),
         ],
       ),
     );
@@ -1134,32 +1597,37 @@ class _ChatScreenState extends State<ChatScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            _ChatHeader(
-              progress: _progress,
-              currentSection: _currentSectionName,
-              inPlanFlow: _currentQuestion >= 0,
-              currentStep: _visibleCurrentStep,
-              totalSteps: _visibleTotalSteps,
-            ),
             Expanded(
-              child: _awaitingPronouns
+              child: _showCompletionIntro
+                  ? _buildAnimationScene(_PlanAnimationScene.completion)
+                  : _awaitingPronouns
                   ? _buildPronounsCard()
                   : _currentQuestion >= 0
-                      ? _buildQuestionCard()
+                      ? (_showFirstIntro ? _buildAnimationScene(_PlanAnimationScene.welcome) : _showDueIntro ? _buildAnimationScene(_PlanAnimationScene.dueDate) : _showObservationIntro ? _buildAnimationScene(_PlanAnimationScene.observations) : _buildQuestionCard())
                       : ListView.builder(
                 controller: _scrollController,
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-                itemCount: _messages.length + (_petitaSearching ? 1 : 0),
-                itemBuilder: (context, index) {
+                itemCount: 1 + _messages.length + (_petitaSearching ? 1 : 0),
+                itemBuilder: (context, itemIndex) {
+                   if (itemIndex == 0) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                     _navigationHeader(),
+                     Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                       onPressed: () => Navigator.pushNamed(context, AppRoutes.planSync),
+                       icon: const Icon(Icons.cloud_upload_outlined, size: 19),
+                       label: const Text('Sincronizar meu plano'),
+                     )),
+                   ]);
+                   final index = itemIndex - 1;
                   if (_petitaSearching && index == _messages.length) {
                     return _PetitaTypingBubble(dotCount: _typingDots);
                   }
                   final msg = _messages[index];
                   return Column(crossAxisAlignment: msg.isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
-                    _PetitaChatBubble(text: msg.text, isUser: msg.isUser),
+                    _PetitaChatBubble(text: msg.textForAccount(signedIn: _auth?.signedIn == true, accountName: _auth?.user?['name']), isUser: msg.isUser,
+                      pose: index == 0 && !msg.isUser ? PetitaPose.acenando : PetitaPose.base),
                     if (!msg.isUser && msg.options.isNotEmpty && index == activeOptionsIndex)
                       Padding(
-                        padding: const EdgeInsets.only(left: 10, top: 8, bottom: 14),
+                        padding: const EdgeInsets.only(left: 46, top: 8, bottom: 14),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: msg.options.map((o) {
@@ -1171,7 +1639,7 @@ class _ChatScreenState extends State<ChatScreen> {
                               child: _ChoicePill(
                                 label: o,
                                 icon: isHelp ? Icons.lightbulb_outline_rounded : (isFinish ? Icons.check_circle_outline : _optionIcon(o)),
-                                selected: isSelected,
+                                selected: isSelected || (isFinish && _confirmingSelection),
                                 primary: isFinish,
                                 help: isHelp,
                                 onTap: () => _handleOption(o),
@@ -1188,11 +1656,14 @@ class _ChatScreenState extends State<ChatScreen> {
             // da tela com um campo desabilitado e avisos repetidos.
             // O campo reaparece automaticamente quando a usuaria escolhe
             // escrever uma resposta ou retorna ao chat.
-            if (_textInputEnabled || (!_awaitingPronouns && _currentQuestion < 0))
+            if (!_sceneVisible && (_textInputEnabled || (!_awaitingPronouns && _currentQuestion < 0)))
               _ChatInput(
                 controller: _controller,
                 focusNode: _inputFocusNode,
                 enabled: _textInputEnabled,
+                dateInput: _isDppInput,
+                errorText: _isDppInput ? _dppError : null,
+                onChanged: (_) { setState(() => _dppError = null); },
                 onSend: () => _send(),
               ),
           ],
@@ -1217,218 +1688,152 @@ class _ChatScreenState extends State<ChatScreen> {
 }
 
 class _ChatHeader extends StatelessWidget {
-  const _ChatHeader({
-    required this.progress,
-    required this.currentSection,
-    required this.inPlanFlow,
-    required this.currentStep,
-    required this.totalSteps,
-  });
-
+  const _ChatHeader({required this.auth, required this.progress,
+    required this.currentSection, required this.inPlanFlow,
+    required this.currentStep, required this.totalSteps});
+  final InstitutionalAuth? auth;
   final double progress;
   final String currentSection;
   final bool inPlanFlow;
-  final int currentStep;
-  final int totalSteps;
+  final int currentStep, totalSteps;
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    final narrow = size.width < 370;
-    final short = size.height < 700;
+    final short = MediaQuery.sizeOf(context).height < 700;
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
-    return Container(
-      padding: EdgeInsets.fromLTRB(
-        narrow ? 8 : 16,
-        short ? 6 : 12,
-        narrow ? 8 : 16,
-        short ? 8 : 16,
-      ),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF6332AB), Color(0xFFAB53D8), Color(0xFFE56BAC)],
-        ),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withAlpha(10),
-              blurRadius: 12, offset: const Offset(0, 5)),
-        ],
-      ),
+    return Padding(
+      key: const Key('petita_scroll_header'),
+      padding: EdgeInsets.only(bottom: short ? 9 : 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          IconButton(
-            tooltip: 'Voltar',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => Navigator.pop(context),
-            icon: const Icon(Icons.arrow_back, color: Colors.white),
-          ),
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: CircleAvatar(
-              radius: narrow ? 16 : 19,
-              backgroundColor: AppColors.softPink,
-              child: ClipOval(child: Image.asset(
-                  'assets/images/petita.png', fit: BoxFit.cover)),
-            ),
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Petita',
-                    style: TextStyle(
-                        fontWeight: FontWeight.w900,
-                        color: Colors.white, fontSize: 19)),
-                if (!short && !narrow)
-                  const Text('Com você em cada escolha 💗',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.white, fontSize: 12)),
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: 'Meu perfil',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => Navigator.pushNamed(context, AppRoutes.profile),
-            icon: const Icon(Icons.person_outline, color: Colors.white),
-          ),
+          IconButton(tooltip: 'Voltar', onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.arrow_back, color: AppColors.petDarkBlue)),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Petita', style: TextStyle(color: AppColors.petDarkBlue, fontSize: 19, fontWeight: FontWeight.w800)),
+            if (!short && !keyboardVisible) const Text('Seu plano de parto, com carinho.',
+              style: TextStyle(color: Color(0xFF736681), fontSize: 11)),
+          ])),
+          if (inPlanFlow) IconButton(tooltip: 'Sincronizar meu plano',
+            onPressed: () => Navigator.pushNamed(context, AppRoutes.planSync),
+            icon: const Icon(Icons.cloud_upload_outlined, color: AppColors.petDarkBlue)),
+          AccountHeaderMenu(auth: auth, color: AppColors.petDarkBlue, roleLabel: 'Plano de parto'),
         ]),
         if (inPlanFlow && !keyboardVisible) ...[
-          SizedBox(height: short ? 5 : 10),
-          if (narrow)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(currentSection, maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800, color: Colors.white)),
-                Text('Etapa $currentStep de $totalSteps',
-                    style: const TextStyle(
-                        fontSize: 12, color: Colors.white,
-                        fontWeight: FontWeight.w800)),
-              ],
-            )
-          else
-            Row(children: [
-              Expanded(
-                child: Text(currentSection, maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800, color: Colors.white)),
-              ),
-              const SizedBox(width: 10),
-              Text('Etapa $currentStep de $totalSteps',
-                  style: const TextStyle(
-                      fontSize: 12, color: Colors.white,
-                      fontWeight: FontWeight.w800)),
-            ]),
-          SizedBox(height: short ? 5 : 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: short ? 5 : 8,
-              backgroundColor: Colors.white24,
-              valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
-            ),
-          ),
+          const SizedBox(height: 4),
+          Semantics(label: currentSection, child: Text('Etapa $currentStep de $totalSteps',
+            style: const TextStyle(color: Color(0xFF736681), fontSize: 12, fontWeight: FontWeight.w700))),
+          const SizedBox(height: 6),
+          ClipRRect(borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(value: progress, minHeight: 5,
+              backgroundColor: AppColors.softGray,
+              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.primaryPink))),
         ],
       ]),
     );
   }
 }
 
+class _PetitaPortrait extends StatelessWidget {
+  const _PetitaPortrait({super.key, required this.size, this.pose = PetitaPose.base, this.active = false});
+  final double size;
+  final PetitaPose pose;
+  final bool active;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Petita, personagem do aplicativo', image: true,
+    child: Container(
+      width: size, height: size, padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white,
+        boxShadow: [BoxShadow(color: AppColors.primaryPink.withAlpha(28), blurRadius: 7, offset: const Offset(0, 2))]),
+      child: ClipOval(child: ColoredBox(color: AppColors.softPink,
+        child: PetitaPortraitImage(size: size, pose: pose, active: active))),
+    ),
+  );
+}
+
+class _PetitaSpeaker extends StatelessWidget {
+  const _PetitaSpeaker();
+  @override
+  Widget build(BuildContext context) => const Text.rich(TextSpan(
+    text: 'Petita', style: TextStyle(fontSize: 12, color: Color(0xFF8B49BF), fontWeight: FontWeight.w800),
+    children: [TextSpan(text: '  • sua guia', style: TextStyle(fontSize: 11, color: Color(0xFF736681), fontWeight: FontWeight.w400))],
+  ));
+}
+
+class _PetitaSpeechSurface extends StatelessWidget {
+  const _PetitaSpeechSurface({super.key, required this.child, this.padding = const EdgeInsets.all(14)});
+  final Widget child;
+  final EdgeInsets padding;
+  @override
+  Widget build(BuildContext context) => Stack(clipBehavior: Clip.none, children: [
+    Container(
+      padding: padding,
+      decoration: BoxDecoration(color: Colors.white, border: Border.all(color: const Color(0xFFE7DCF2)),
+        borderRadius: const BorderRadius.only(topLeft: Radius.circular(20), topRight: Radius.circular(20), bottomLeft: Radius.circular(8), bottomRight: Radius.circular(20)),
+        boxShadow: [BoxShadow(color: Colors.black.withAlpha(9), blurRadius: 9, offset: const Offset(0, 3))]),
+      child: child,
+    ),
+    Positioned(left: -11, top: 13, child: IgnorePointer(
+      child: CustomPaint(key: const Key('petita_speech_tail'), size: const Size(12, 21), painter: _SpeechTailPainter()),
+    )),
+  ]);
+}
+
+class _SpeechTailPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()..moveTo(size.width, 0)..lineTo(1, size.height / 2)..lineTo(size.width, size.height);
+    canvas.drawPath(path, Paint()..color = Colors.white..style = PaintingStyle.fill);
+    canvas.drawPath(path, Paint()..color = const Color(0xFFE7DCF2)..style = PaintingStyle.stroke..strokeWidth = 1);
+  }
+  @override
+  bool shouldRepaint(covariant _SpeechTailPainter oldDelegate) => false;
+}
+
 class _PetitaChatBubble extends StatelessWidget {
-  const _PetitaChatBubble({required this.text, required this.isUser});
+  const _PetitaChatBubble({required this.text, required this.isUser, this.pose = PetitaPose.base});
   final String text;
   final bool isUser;
-
+  final PetitaPose pose;
   @override
   Widget build(BuildContext context) {
-    final bubble = Container(
-      constraints: const BoxConstraints(maxWidth: 360),
-      padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 16),
-      decoration: BoxDecoration(
-        color: isUser ? const Color(0xFF8741C6) : Colors.white,
-        borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(20),
-          topRight: const Radius.circular(20),
-          bottomLeft: Radius.circular(isUser ? 20 : 6),
-          bottomRight: Radius.circular(isUser ? 6 : 20),
-        ),
-        border: isUser ? null : Border.all(color: const Color(0xFFEDE3F8)),
-        boxShadow: [BoxShadow(color: Colors.black.withAlpha((255 * 0.04).round()), blurRadius: 8, offset: const Offset(0, 3))],
-      ),
-      child: Text(text, style: TextStyle(color: isUser ? Colors.white : AppColors.textPrimary, height: 1.28, fontWeight: isUser ? FontWeight.w700 : FontWeight.w500)),
-    );
-
+    final content = Text(text, style: TextStyle(color: isUser ? Colors.white : AppColors.textPrimary,
+      height: 1.35, fontWeight: isUser ? FontWeight.w600 : FontWeight.w400));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        mainAxisAlignment: isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          if (!isUser) ...[
-            CircleAvatar(radius: 17, backgroundColor: AppColors.softPink, child: ClipOval(child: Image.asset('assets/images/petita.png', fit: BoxFit.cover))),
-            const SizedBox(width: 8),
-          ],
-          Flexible(child: bubble),
-        ],
-      ),
+      child: Row(mainAxisAlignment: isUser ? MainAxisAlignment.end : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (!isUser) ...[_PetitaPortrait(size: 40, pose: pose), const SizedBox(width: 12)],
+          Flexible(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 540),
+            child: isUser ? Container(padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+              decoration: const BoxDecoration(color: Color(0xFF8741C6), borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(20), topRight: Radius.circular(6), bottomLeft: Radius.circular(20), bottomRight: Radius.circular(20))),
+              child: content) : _PetitaSpeechSurface(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min,
+                children: [const _PetitaSpeaker(), const SizedBox(height: 6), content])),
+          )),
+        ]),
     );
   }
 }
 
 class _PetitaTypingBubble extends StatelessWidget {
-  const _PetitaTypingBubble({required this.dotCount});
-
+  const _PetitaTypingBubble({required this.dotCount, this.preparingQuestion = false});
   final int dotCount;
-
+  final bool preparingQuestion;
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        CircleAvatar(
-          radius: 17,
-          backgroundColor: AppColors.softPink,
-          child: ClipOval(child: Image.asset('assets/images/petita.png', fit: BoxFit.cover)),
-        ),
-        const SizedBox(width: 8),
-        Flexible(
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(20),
-                topRight: Radius.circular(20),
-                bottomLeft: Radius.circular(6),
-                bottomRight: Radius.circular(20),
-              ),
-              border: Border.all(color: AppColors.softPink),
-            ),
-            child: Text.rich(
-              TextSpan(children: [
-                const TextSpan(text: 'Petita está buscando uma resposta', style: TextStyle(fontWeight: FontWeight.w600)),
-                TextSpan(
-                  text: List.filled(dotCount, '.').join(),
-                  style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryPink),
-                ),
-              ]),
-              softWrap: true,
-            ),
-          ),
-        ),
-      ]),
-    );
-  }
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 7),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const _PetitaPortrait(size: 40, pose: PetitaPose.pensando), const SizedBox(width: 12),
+      Flexible(child: _PetitaSpeechSurface(child: Text.rich(TextSpan(children: [
+        TextSpan(text: preparingQuestion ? 'Petita está preparando a próxima pergunta' : 'Petita está buscando uma resposta',
+          style: const TextStyle(fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
+        TextSpan(text: List.filled(dotCount, '.').join(),
+          style: const TextStyle(fontWeight: FontWeight.w900, color: AppColors.primaryPink)),
+      ])))),
+    ]),
+  );
 }
 
 class _ChoicePill extends StatelessWidget {
@@ -1442,7 +1847,9 @@ class _ChoicePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final accent = PetitaAppearanceScope.paletteOf(context).accent;
     final filled = selected || primary;
+    final fillColor = selected ? accent : (primary ? PetitaAppearanceScope.paletteOf(context).confirm : (help ? const Color(0xFFFFF0DC) : Colors.white));
     return InkWell(
       borderRadius: BorderRadius.circular(18),
       onTap: onTap,
@@ -1450,16 +1857,16 @@ class _ChoicePill extends StatelessWidget {
         duration: const Duration(milliseconds: 160),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
         decoration: BoxDecoration(
-          color: filled ? AppColors.primaryPink : (help ? const Color(0xFFFFF0DC) : Colors.white),
+          color: fillColor,
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: help ? const Color(0xFFE6A34E) : AppColors.primaryPink.withAlpha((255 * 0.7).round())),
+          border: Border.all(color: filled ? fillColor : (help ? const Color(0xFFE6A34E) : accent.withAlpha((255 * 0.7).round()))),
           boxShadow: [BoxShadow(color: Colors.black.withAlpha((255 * 0.025).round()), blurRadius: 6, offset: const Offset(0, 3))],
         ),
         constraints: const BoxConstraints(minHeight: 54),
         child: Row(children: [
           Icon(icon, size: 20,
               color: filled ? Colors.white
-                  : (help ? const Color(0xFF8B5D1D) : AppColors.primaryPink)),
+                  : (help ? const Color(0xFF8B5D1D) : accent)),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
@@ -1480,12 +1887,39 @@ class _ChoicePill extends StatelessWidget {
   }
 }
 
+class _DppInputFormatter extends TextInputFormatter {
+  const _DppInputFormatter();
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    if (!newValue.composing.isCollapsed) return newValue;
+    if (!RegExp(r'^[0-9/]*$').hasMatch(newValue.text)) return oldValue;
+    final digits = newValue.text.replaceAll('/', '');
+    if (digits.length > 8) return oldValue;
+    String formatted = digits;
+    if (digits.length > 4) {
+      formatted = '${digits.substring(0, 2)}/${digits.substring(2, 4)}/${digits.substring(4)}';
+    } else if (digits.length > 2) {
+      formatted = '${digits.substring(0, 2)}/${digits.substring(2)}';
+    }
+    final offset = newValue.selection.extentOffset;
+    final before = offset < 0 ? digits.length : newValue.text.substring(0, offset.clamp(0, newValue.text.length).toInt()).replaceAll('/', '').length;
+    var caret = before;
+    if (before > 2) caret++;
+    if (before > 4) caret++;
+    return TextEditingValue(text: formatted, selection: TextSelection.collapsed(offset: caret.clamp(0, formatted.length).toInt()));
+  }
+}
+
 class _ChatInput extends StatelessWidget {
-  const _ChatInput({required this.controller, required this.focusNode, required this.enabled, required this.onSend});
+  const _ChatInput({required this.controller, required this.focusNode, required this.enabled, required this.onSend,
+    required this.dateInput, required this.errorText, required this.onChanged});
   final TextEditingController controller;
   final FocusNode focusNode;
   final bool enabled;
   final VoidCallback onSend;
+  final bool dateInput;
+  final String? errorText;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -1505,12 +1939,19 @@ class _ChatInput extends StatelessWidget {
                 focusNode: focusNode,
                 enabled: enabled,
                 minLines: 1,
-                maxLines: 3,
+                maxLines: dateInput ? 1 : 3,
+                keyboardType: dateInput ? TextInputType.number : null,
+                inputFormatters: dateInput ? const [_DppInputFormatter()] : null,
+                autocorrect: !dateInput,
+                enableSuggestions: !dateInput,
+                onChanged: onChanged,
                 textInputAction: TextInputAction.send,
                 decoration: InputDecoration(
                   hintText: enabled
-                      ? 'Digite sua resposta...'
+                      ? (dateInput ? 'DD/MM/AAAA' : 'Digite sua resposta...')
                       : 'Escolha uma alternativa acima',
+                  errorText: errorText,
+                  errorMaxLines: 2,
                   isDense: true,
                   contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12, vertical: 12),
@@ -1523,7 +1964,7 @@ class _ChatInput extends StatelessWidget {
               tooltip: 'Enviar resposta',
               onPressed: enabled ? onSend : null,
               style: IconButton.styleFrom(
-                backgroundColor: enabled ? AppColors.primaryPink : Colors.grey,
+                backgroundColor: enabled ? PetitaAppearanceScope.paletteOf(context).accent : Colors.grey,
                 foregroundColor: Colors.white,
                 minimumSize: const Size(48, 48),
               ),
@@ -1574,8 +2015,9 @@ class _ConfirmAnonymousSendDialog extends StatefulWidget {
 class _ConfirmAnonymousSendDialogState extends State<_ConfirmAnonymousSendDialog> {
   bool _anonymousAck = false;
   bool _responseAck = false;
+  bool _ubsAck = false;
 
-  bool get _canSend => _anonymousAck && _responseAck;
+  bool get _canSend => _anonymousAck && _responseAck && _ubsAck;
 
   @override
   Widget build(BuildContext context) {
@@ -1593,7 +2035,7 @@ class _ConfirmAnonymousSendDialogState extends State<_ConfirmAnonymousSendDialog
               border: Border.all(color: AppColors.primaryPink.withAlpha((255 * 0.35).round())),
             ),
             child: const Text(
-              'Sua dúvida será encaminhada de forma anônima. A Equipe UBS não verá seu nome, e-mail, telefone, CPF, cartão SUS ou plano completo.',
+              'Sua dúvida será encaminhada de forma pseudonimizada. O sistema não envia os campos de identificação ou seu plano completo à equipe. Não escreva nomes, contatos ou documentos no texto da dúvida.',
               style: TextStyle(fontWeight: FontWeight.w700),
             ),
           ),
@@ -1601,7 +2043,7 @@ class _ConfirmAnonymousSendDialogState extends State<_ConfirmAnonymousSendDialog
           CheckboxListTile(
             value: _anonymousAck,
             onChanged: (v) => setState(() => _anonymousAck = v ?? false),
-            title: const Text('Entendi que a dúvida será enviada de forma anônima.'),
+            title: const Text('Entendi que a dúvida será enviada de forma pseudonimizada e não incluirei identificadores pessoais no texto.'),
           ),
           CheckboxListTile(
             value: _responseAck,
@@ -1611,6 +2053,7 @@ class _ConfirmAnonymousSendDialogState extends State<_ConfirmAnonymousSendDialog
         ],
       ),
       actions: [
+        CheckboxListTile(value:_ubsAck,onChanged:(v)=>setState(()=>_ubsAck=v==true),title:const Text('Autorizo o envio somente à minha UBS aprovada.')),
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
         FilledButton(onPressed: _canSend ? () => Navigator.pop(context, true) : null, child: const Text('Enviar')),
       ],

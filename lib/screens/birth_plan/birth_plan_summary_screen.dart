@@ -1,3 +1,5 @@
+import '../../config/app_routes.dart';
+import '../../widgets/local_persistence_feedback.dart';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 import '../../config/app_theme.dart';
@@ -7,7 +9,7 @@ import '../../models/treatment_preferences.dart';
 import '../../services/birth_plan_flow_service.dart';
 import '../../services/pdf_service.dart';
 import '../../services/storage_service.dart';
-import '../../services/supabase_service.dart';
+import '../../services/gestational_age_service.dart';
 import '../../widgets/app_button.dart';
 import '../../widgets/section_card.dart';
 
@@ -20,12 +22,12 @@ class BirthPlanSummaryScreen extends StatefulWidget {
 
 class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
   final _storage = StorageService();
-  final _online = SupabaseService();
   List<BirthPlanQuestion> _questions = [];
   List<BirthPlanAnswer> _answers = [];
   TreatmentPreferences? _treatment;
   bool _loading = true;
   bool _generatingPdf = false;
+  bool _editingAnswer = false;
   final _consultationNotesController = TextEditingController();
   Set<String> _pendingForConsultation = <String>{};
 
@@ -91,58 +93,87 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
     super.dispose();
   }
 
-  Future<void> _answerDeferredQuestion(BirthPlanQuestion question) async {
-    final selected = <String>{};
-    final freeText = TextEditingController();
+  Future<void> _answerDeferredQuestion(BirthPlanQuestion question) => _editAnswer(question, deferred: true);
+
+  Future<void> _editAnswer(BirthPlanQuestion question, {bool deferred = false}) async {
+    if (_editingAnswer || _generatingPdf) return;
+    if (question.id == 'semanas_gestacao' && _answers.any((a) => a.questionId == question.id && a.values.any((v) => v.contains('(estimativa em ')))) {
+      final dpp = _questions.firstWhere((q) => q.id == 'dpp');
+      await _editAnswer(dpp);
+      return;
+    }
+    setState(() => _editingAnswer = true);
+    final previous = _answers.where((a) => a.questionId == question.id).expand((a) => a.values).toList();
+    final selected = previous.where(question.options.contains).toSet();
+    final custom = previous.where((v) => !question.options.contains(v)).toList();
+    final initialText = custom.join('\n');
+    final freeText = TextEditingController(text: initialText);
+    final isDate = question.id == 'dpp';
+    var knownDpp = true;
     try {
       final result = await showDialog<List<String>>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(builder: (ctx, refresh) {
           final typed = freeText.text.trim();
-          final canSave = typed.isNotEmpty || selected.isNotEmpty;
+          final date = !isDate ? null : knownDpp
+              ? GestationalAgeService.normalizeDpp(typed)
+              : GestationalAgeService.dppFromDum(typed);
+          final canSave = isDate ? date != null : typed.isNotEmpty || selected.isNotEmpty;
           return AlertDialog(
-            title: const Text('Responder com a profissional'),
-            content: SizedBox(
-              width: 520,
-              child: SingleChildScrollView(child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(question.question, style: const TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 12),
-                  ...question.options.map((option) => CheckboxListTile(
-                    title: Text(option),
-                    value: selected.contains(option),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    onChanged: (value) => refresh(() {
-                      if (question.multiple) {
-                        if (value == true) { selected.add(option); } else { selected.remove(option); }
-                      } else {
-                        selected.clear();
-                        if (value == true) selected.add(option);
-                      }
-                    }),
-                  )),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: freeText,
-                    maxLines: 3,
-                    maxLength: 500,
-                    onChanged: (_) => refresh(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Minha resposta escrita (opcional)',
-                      hintText: 'Preencha durante ou depois da consulta',
-                    ),
+            title: Text(deferred ? 'Responder com a profissional' : 'Editar resposta'),
+            content: SizedBox(width: 520, child: SingleChildScrollView(child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(question.question, style: const TextStyle(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 12),
+                if (isDate) ...[
+                  const Text('A data salva no plano é a DPP. Você pode corrigi-la diretamente ou recalcular pela DUM.'),
+                  SwitchListTile.adaptive(contentPadding: EdgeInsets.zero, title: const Text('Calcular pela última menstruação'),
+                    value: !knownDpp, onChanged: (value) => refresh(() {
+                      knownDpp = !value;
+                      freeText.text = knownDpp ? initialText : '';
+                    })),
+                ] else ...question.options.where((option) => !question.allowOther || !{'Outro', 'Outra UBS', 'Outra preferência', 'Outra posição', 'Sim, vou descrever'}.contains(option)).map((option) => CheckboxListTile(
+                  title: Text(option),
+                  value: selected.contains(option),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  onChanged: (value) => refresh(() {
+                    if (!question.multiple) {
+                      selected.clear();
+                      freeText.clear();
+                    }
+                    if (value == true) { selected.add(option); } else { selected.remove(option); }
+                  }),
+                )),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: freeText,
+                  maxLines: isDate ? 1 : 3,
+                  maxLength: isDate ? 10 : 500,
+                  keyboardType: isDate ? TextInputType.datetime : TextInputType.multiline,
+                  onChanged: (_) => refresh(() { if (!question.multiple && !isDate && freeText.text.trim().isNotEmpty) selected.clear(); }),
+                  decoration: InputDecoration(
+                    labelText: isDate ? (knownDpp ? 'DPP (DD/MM/AAAA)' : 'DUM (DD/MM/AAAA)') : 'Minha resposta escrita',
+                    hintText: isDate ? 'DD/MM/AAAA' : 'Escreva com suas próprias palavras',
+                    errorText: isDate && typed.isNotEmpty && date == null ? 'Confira a data informada.' : null,
                   ),
+                ),
+                if (isDate && date != null) ...[
+                  Text('DPP: $date', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  Text(GestationalAgeService.estimate(date) ?? 'Não foi possível estimar a idade gestacional. Revise as semanas com a equipe de pré-natal.'),
+                  const Text('A previsão é uma estimativa. Confirme com sua equipe de pré-natal.'),
                 ],
-              )),
-            ),
+                if (question.id == 'ubs_referencia')
+                  const Text('Alterar a UBS no plano não altera o vínculo institucional para envio de dúvidas.'),
+              ],
+            ))),
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
               FilledButton(
-                onPressed: canSave ? () => Navigator.pop(ctx, [
+                onPressed: canSave ? () => Navigator.pop(ctx, isDate ? [typed] : [
                   ...selected,
-                  if (typed.isNotEmpty) typed,
+                  if (typed.isNotEmpty) ...(typed == initialText.trim() ? custom : [typed]),
                 ]) : null,
                 child: const Text('Salvar minha escolha'),
               ),
@@ -150,22 +181,28 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
           );
         }),
       );
-      if (result == null || result.isEmpty) return;
-      final updated = await _storage.loadAnswers();
-      updated.removeWhere((a) => a.questionId == question.id);
-      updated.add(BirthPlanAnswer(questionId: question.id, values: result));
-      await _storage.saveAnswers(updated);
-      await _storage.resolveQuestionForConsultation(question.id);
-      // Nao descartar observacoes digitadas antes de resolver uma pendencia.
-      await _storage.saveConsultationNotes(_consultationNotesController.text);
+      if (!mounted || result == null || result.isEmpty) return;
+      // Preserve consultation notes being edited before refreshing the summary.
+      if (!await confirmLocalChange(context, () => _storage.saveConsultationNotes(_consultationNotesController.text))) return;
+      if (!mounted) return;
+      if (!await confirmLocalChange(context, () async {
+        if (isDate) {
+          await _storage.savePlanDueDate(result.single, fromDum: !knownDpp);
+        } else {
+          await _storage.savePlanAnswer(question.id, result);
+        }
+      })) return;
+      if (!mounted) return;
       await _load();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Resposta atualizada no plano.')));
     } finally {
       freeText.dispose();
+      if (mounted) setState(() => _editingAnswer = false);
     }
   }
 
   Future<void> _saveConsultationNotes() async {
-    await _storage.saveConsultationNotes(_consultationNotesController.text);
+    if (!await confirmLocalChange(context, () => _storage.saveConsultationNotes(_consultationNotesController.text))) return;
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Dúvidas para a consulta salvas neste aparelho.')),
@@ -175,7 +212,7 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
   Future<void> _shareConsultationGuide() async {
     if (_generatingPdf) return;
     // Salva o que estiver digitado antes de montar o roteiro.
-    await _storage.saveConsultationNotes(_consultationNotesController.text);
+    if (!await confirmLocalChange(context, () => _storage.saveConsultationNotes(_consultationNotesController.text))) return;
     if (!mounted) return;
     setState(() => _generatingPdf = true);
     await WidgetsBinding.instance.endOfFrame;
@@ -242,66 +279,41 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
         field.dispose();
       }
     }
-    await _storage.saveTreatmentPreferences(
+    if (!await confirmLocalChange(context, () => _storage.saveTreatmentPreferences(
       TreatmentPreferences(pronouns: selection),
-    );
+    ))) return;
     await _load();
   }
 
   Future<void> _setIncludeInPdf(bool value) async {
     final preference = _treatment;
     if (preference == null || !preference.hasPronouns) return;
-    await _storage.saveTreatmentPreferences(
+    if (!await confirmLocalChange(context, () => _storage.saveTreatmentPreferences(
       preference.copyWith(includeInPdf: value),
-    );
+    ))) return;
     await _load();
   }
 
   Future<void> _syncOnline() async {
-    if (_answers.isEmpty) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Sincronizar dados com o serviço online?'),
-        content: const Text(
-          'O envio incluirá dados do perfil e as respostas do Plano de Parto, '
-          'que podem conter informações pessoais e de saúde. '
-          'Você pode continuar utilizando a Petita offline sem sincronizar. '
-          'Leia a Política de Privacidade antes de escolher.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Manter só neste dispositivo')),
-          FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Confirmar envio')),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    final answerMap = {for (final a in _answers) a.questionId: a.values.join(', ')};
-    final profile = await _storage.loadProfile();
-    try {
-      await _online.syncBirthPlan(
-        patientName: answerMap['nome_gestante'] ?? profile?.name ?? 'Gestante',
-        ubsCode: profile?.ubsCode,
-        dppBr: answerMap['dpp'],
-        companion: answerMap['acompanhante_principal'],
-        answers: _answers,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Plano de Parto sincronizado com Supabase.')));
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Não foi possível sincronizar agora. O plano continua salvo offline. Detalhe: $e')));
-    }
+    final proceed=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(
+      title:const Text('Sincronizar dados com o serviço online?'),
+      content:const Text('A conta institucional exige verificação e consentimento específico antes do envio. Você pode manter seu plano apenas neste dispositivo.'),
+      actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Manter só neste dispositivo')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Abrir conta institucional'))]));
+    if(proceed!=true || !mounted)return;
+    await Navigator.pushNamed(context, AppRoutes.institutional);
+    await _load();
   }
 
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final answerMap = {for (final a in _answers) a.questionId: a.values.join(', ')};
+    final savedDpp = answerMap['dpp'];
+    final dppNeedsReview = savedDpp != null && GestationalAgeService.estimate(savedDpp) == null;
     final resumoDados = [
       answerMap['nome_gestante'] ?? 'Nome não informado',
       answerMap['ubs_referencia'] ?? 'UBS não informada',
-      "DPP ${answerMap['dpp'] ?? 'não informada'}",
+      'DPP ${savedDpp ?? 'não informada'}${dppNeedsReview ? ' (conferir)' : ''}',
     ].join(' • ');
     return Scaffold(
       appBar: AppBar(title: const Text('Meu Plano de Parto')),
@@ -315,6 +327,11 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
               const Text('Resumo das preferências registradas pela gestante durante a conversa com a Petita.'),
               const SizedBox(height: 8),
               Text(resumoDados, style: const TextStyle(fontWeight: FontWeight.w700)),
+              if (dppNeedsReview) ...[
+                const SizedBox(height: 8),
+                const Text('Confira a data provável do parto salva. Não foi possível estimar a idade gestacional com essa data. Se você informou a última menstruação (DUM), recalcule a DPP antes de compartilhar o plano.'),
+                TextButton.icon(onPressed: _editingAnswer ? null : () => _editAnswer(_questions.firstWhere((q) => q.id == 'dpp')), icon: const Icon(Icons.calendar_month_outlined), label: const Text('Conferir DPP')),
+              ],
               const SizedBox(height: 8),
               const Text('As informações principais são mantidas offline no aparelho para não prejudicar a gestante sem internet.'),
               const SizedBox(height: 8),
@@ -353,11 +370,20 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
             ..._questions.where((q) => answerMap.containsKey(q.id)).map((q) => SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(q.section, style: const TextStyle(color: AppColors.primaryPink, fontSize: 18, fontWeight: FontWeight.w900)),
               const SizedBox(height: 5),
-              Text(q.question, style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(q.id == 'dpp' ? 'Data provável do parto (DPP)' : q.id == 'semanas_gestacao' ? 'Idade gestacional' : q.question, style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
-              Text(answerMap[q.id] ?? 'Não informado', style: const TextStyle(color: AppColors.textPrimary)),
+              Text(answerMap[q.id] ?? 'Não informado', key: ValueKey('saved_answer_${q.id}'), style: const TextStyle(color: AppColors.textPrimary)),
+              if (q.id == 'dpp' && dppNeedsReview)
+                const Padding(padding: EdgeInsets.only(top: 6), child: Text('Data a conferir. Se esta foi a DUM, use Editar resposta e escolha calcular pela última menstruação.')),
+              TextButton.icon(key: ValueKey('edit_answer_${q.id}'), onPressed: _editingAnswer ? null : () => _editAnswer(q), icon: const Icon(Icons.edit_outlined, size: 18), label: Text(q.id == 'semanas_gestacao' && (answerMap[q.id]?.contains('(estimativa em ') ?? false) ? 'Alterar DPP para recalcular' : 'Editar resposta')),
             ]))),
 
+            if (answerMap.containsKey('dpp') && !answerMap.containsKey('semanas_gestacao') && !_pendingForConsultation.contains('semanas_gestacao'))
+              SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Idade gestacional não estimada', style: TextStyle(fontWeight: FontWeight.bold)),
+                const Text('Confirme as semanas com a equipe de pré-natal e registre a informação quando souber.'),
+                TextButton.icon(onPressed: _editingAnswer ? null : () => _editAnswer(_questions.firstWhere((q) => q.id == 'semanas_gestacao')), icon: const Icon(Icons.edit_outlined), label: const Text('Informar semanas de gestação')),
+              ])),
             SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Para conversar no pré-natal',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.petDarkBlue)),
@@ -419,7 +445,7 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
             if (_answers.isNotEmpty)
               AppButton(label: 'Sincronizar plano online', icon: Icons.cloud_upload_outlined, outlined: true, onPressed: _syncOnline),
             const SizedBox(height: 10),
-            AppButton(label: 'Limpar plano local', outlined: true, icon: Icons.delete_outline, onPressed: () async { await _storage.clearAnswers(); await _load(); }),
+            AppButton(label: 'Limpar plano local', outlined: true, icon: Icons.delete_outline, onPressed: () async { if (!await confirmLocalChange(context, () => _storage.clearAnswers())) return; await _load(); }),
           ]),
         ),
       ),
