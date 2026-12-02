@@ -25,6 +25,8 @@ import '../../services/institutional/institutional_auth.dart';
 
 enum _PlanStartChoice { resume, restart, summary }
 
+enum _PlanAnimationScene { welcome, dueDate, observations, completion }
+
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key});
 
@@ -96,6 +98,10 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _showFirstIntro = false;
   bool _showDueIntro = false;
   bool _firstIntroPlayed = false;
+  bool _observationIntroPlayed = false;
+  bool _showObservationIntro = false;
+  bool _showCompletionIntro = false;
+  bool get _sceneVisible => _showFirstIntro || _showDueIntro || _showObservationIntro || _showCompletionIntro;
   bool _answering = false;
   bool _confirmingSelection = false;
   bool _textInputEnabled = true;
@@ -222,7 +228,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _send([String? override]) async {
-    if (_petitaSearching || _answering) return;
+    if (_petitaSearching || _answering || _sceneVisible) return;
     var text = (override ?? _controller.text).trim();
     if (!_textInputEnabled && override == null) return;
     if (_isDppInput) {
@@ -403,7 +409,15 @@ class _ChatScreenState extends State<ChatScreen> {
     _textInputEnabled = false;
     _controller.clear();
     setState(() {
-      if (restarting) _messages = [_chatbot.welcome(treatment: _currentTreatment)];
+      _showFirstIntro = false;
+      _showDueIntro = false;
+      _showObservationIntro = false;
+      _showCompletionIntro = false;
+      if (restarting) {
+        _firstIntroPlayed = false;
+        _observationIntroPlayed = false;
+        _messages = [_chatbot.welcome(treatment: _currentTreatment)];
+      }
       _messages.add(ChatMessage(
         addressByName: true,
         text: restarting
@@ -447,6 +461,10 @@ class _ChatScreenState extends State<ChatScreen> {
       if (q.id == 'nome_gestante' && !_firstIntroPlayed && _answers.isEmpty && !MediaQuery.of(context).disableAnimations) {
         _showFirstIntro = true;
         _firstIntroPlayed = true;
+      }
+      if (q.id == 'observacoes_finais' && !_observationIntroPlayed && !MediaQuery.of(context).disableAnimations) {
+        _showObservationIntro = true;
+        _observationIntroPlayed = true;
       }
       if (intro.isNotEmpty && (_currentQuestion == 0 || _questions[_currentQuestion - 1].section != q.section)) {
         _messages.add(ChatMessage(text: intro, isUser: false));
@@ -562,16 +580,7 @@ class _ChatScreenState extends State<ChatScreen> {
         return;
       }
       if (_currentQuestion >= _questions.length) {
-        setState(() => _messages.add(ChatMessage(
-            addressByName: true,
-            text: _address(neutral: 'Você conseguiu!', feminine: 'Parabéns, você está pronta para revisar suas escolhas!', masculine: 'Parabéns, você está pronto para revisar suas escolhas!', inclusive: 'Parabéns por chegar até aqui!') + ' 💜 Agradeço por compartilhar suas escolhas comigo. Seu Plano de Parto está pronto para ser revisado com calma. Você pode conferir as respostas, conversar com a equipe de saúde e gerar o PDF quando quiser.',
-            isUser: false,
-            options: ['Ver meu plano'],
-          )));
-        _currentQuestion = -1;
-        _multiSelection.clear();
-        _textInputEnabled = true;
-        _scrollToBottom();
+        _completePlan();
       } else {
         await _showCurrentQuestion();
       }
@@ -783,7 +792,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Future<void> _handleOption(String option) async {
-    if (_petitaSearching || _answering) return;
+    if (_petitaSearching || _answering || _sceneVisible) return;
     if (_awaitingPronouns) {
       if (option == 'Quero escrever outra forma') {
         setState(() {
@@ -1045,15 +1054,7 @@ class _ChatScreenState extends State<ChatScreen> {
         _textInputEnabled = false;
       });
       if (_currentQuestion >= _questions.length) {
-        setState(() {
-          _messages.add(const ChatMessage(
-            text: 'Seu roteiro está pronto. As perguntas deixadas para a próxima consulta estão em Meu Plano de Parto; não foram registradas como escolhas.',
-            isUser: false,
-            options: ['Ver meu plano'],
-          ));
-          _currentQuestion = -1;
-          _textInputEnabled = true;
-        });
+        _completePlan(deferredLast: true);
       } else {
         await _showCurrentQuestion();
       }
@@ -1063,6 +1064,39 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
 
+
+  void _completePlan({bool deferredLast = false}) {
+    if (!mounted) return;
+    final text = deferredLast
+        ? 'Seu roteiro está pronto. As perguntas deixadas para a próxima consulta estão em Meu Plano de Parto; não foram registradas como escolhas.'
+        : _address(neutral: 'Você conseguiu!', feminine: 'Parabéns, você está pronta para revisar suas escolhas!', masculine: 'Parabéns, você está pronto para revisar suas escolhas!', inclusive: 'Parabéns por chegar até aqui!') + ' 💜 Agradeço por compartilhar suas escolhas comigo. Seu Plano de Parto está pronto para ser revisado com calma. Você pode conferir as respostas, conversar com a equipe de saúde e gerar o PDF quando quiser.';
+    setState(() {
+      _messages.add(ChatMessage(addressByName: true, text: text, isUser: false, options: const ['Ver meu plano']));
+      _currentQuestion = -1;
+      _multiSelection.clear();
+      _textInputEnabled = true;
+      _showFirstIntro = false;
+      _showDueIntro = false;
+      _showObservationIntro = false;
+      _showCompletionIntro = !MediaQuery.of(context).disableAnimations;
+    });
+    if (!_showCompletionIntro) _scrollToBottom();
+  }
+
+  void _finishObservationIntro() {
+    if (!mounted || !_showObservationIntro) return;
+    setState(() => _showObservationIntro = false);
+    _resetCardScrollToTop();
+  }
+
+  void _finishCompletionIntro({bool openSummary = false}) {
+    if (!mounted || !_showCompletionIntro) return;
+    setState(() => _showCompletionIntro = false);
+    _scrollToBottom();
+    if (openSummary && ModalRoute.of(context)?.isCurrent != false) {
+      Navigator.pushNamed(context, AppRoutes.summary);
+    }
+  }
 
   Widget _navigationHeader() => _ChatHeader(
     auth: _auth, progress: _progress, currentSection: _currentSectionName,
@@ -1242,14 +1276,18 @@ class _ChatScreenState extends State<ChatScreen> {
     _resetCardScrollToTop();
   }
 
-  Widget _buildFirstIntro({bool dueDate = false}) {
-    final q = _questions[_currentQuestion];
+  Widget _buildAnimationScene(_PlanAnimationScene scene) {
     final palette = PetitaAppearanceScope.paletteOf(context);
-    final intro = ChatMessage(text: dueDate ? 'Calculei uma previsão para a chegada do seu bebê! 💜 Vamos conferir a data com carinho.' : _introForQuestion(q), isUser: false, addressByName: true)
+    final (sceneKey, motionKey, title, message, pose, label, finish) = switch (scene) {
+      _PlanAnimationScene.welcome => ('petita_intro_scene', 'first_intro_motion', 'Vamos começar?', _introForQuestion(_questions[_currentQuestion]), PetitaPose.acenando, 'Começar agora', _finishFirstIntro),
+      _PlanAnimationScene.dueDate => ('petita_due_intro_scene', 'due_intro_motion', 'Que momento especial!', 'Calculei uma previsão para a chegada do seu bebê! 💜 Vamos conferir a data com carinho.', PetitaPose.feliz, 'Ver previsão agora', _finishDueIntro),
+      _PlanAnimationScene.observations => ('petita_observations_scene', 'observations_motion', 'Sua voz é importante!', 'Você chegou até aqui! 💜 Antes de finalizar, este espaço é seu. Conte à equipe o que mais gostaria que ela soubesse sobre seus desejos, preocupações ou necessidades.', PetitaPose.escutando, 'Escrever minhas observações', _finishObservationIntro),
+      _PlanAnimationScene.completion => ('petita_completion_scene', 'completion_motion', 'Parabéns por chegar até aqui!', 'Seu Plano de Parto está pronto para revisão! 💜 Confira suas escolhas e as dúvidas que ficaram para a consulta. Você pode revisar o plano e gerar o PDF quando quiser.', PetitaPose.feliz, 'Ver meu plano', () => _finishCompletionIntro()),
+    };
+    final intro = ChatMessage(text: message, isUser: false, addressByName: true)
         .textForAccount(signedIn: _auth?.signedIn == true, accountName: _auth?.user?['name']);
-    final finish = dueDate ? _finishDueIntro : _finishFirstIntro;
     return SingleChildScrollView(
-      key: Key(dueDate ? 'petita_due_intro_scene' : 'petita_intro_scene'),
+      key: Key(sceneKey),
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
       child: Center(child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 520),
@@ -1259,7 +1297,7 @@ class _ChatScreenState extends State<ChatScreen> {
           TweenAnimationBuilder<double>(
             tween: Tween(begin: 0.0, end: 1.0),
             duration: MediaQuery.of(context).disableAnimations ? Duration.zero : const Duration(milliseconds: 3800),
-            key: ValueKey(dueDate ? 'due_intro_motion' : 'first_intro_motion'),
+            key: ValueKey(motionKey),
             onEnd: finish,
             builder: (context, value, child) {
               final entrance = Curves.easeOutCubic.transform((value * 5).clamp(0.0, 1.0).toDouble());
@@ -1270,9 +1308,9 @@ class _ChatScreenState extends State<ChatScreen> {
               Container(width: 164, height: 164,
                 decoration: BoxDecoration(shape: BoxShape.circle, color: palette.soft),
                 alignment: Alignment.center,
-                child: PetitaPortraitImage(size: 150, pose: dueDate ? PetitaPose.feliz : PetitaPose.acenando)),
+                child: PetitaPortraitImage(size: 150, pose: pose)),
               const SizedBox(height: 20),
-              Text(dueDate ? 'Que momento especial!' : 'Vamos começar?', textAlign: TextAlign.center,
+              Text(title, textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800, color: palette.confirm)),
               const SizedBox(height: 12),
               Semantics(liveRegion: true, child: Container(
@@ -1284,9 +1322,9 @@ class _ChatScreenState extends State<ChatScreen> {
             ]),
           ),
           const SizedBox(height: 20),
-          TextButton.icon(onPressed: finish,
+          TextButton.icon(onPressed: scene == _PlanAnimationScene.completion ? () => _finishCompletionIntro(openSummary: true) : finish,
             icon: const Icon(Icons.arrow_forward_rounded),
-            label: Text(dueDate ? 'Ver previsão agora' : 'Começar agora')),
+            label: Text(label)),
         ]),
       )),
     );
@@ -1303,7 +1341,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (q.id == 'dpp') return _buildDateCard(q);
     final compact = MediaQuery.sizeOf(context).width < 360;
     final isSectionStart = _currentQuestion == 0 || _questions[_currentQuestion - 1].section != q.section;
-    final introduction = (isSectionStart || q.id == 'ubs_referencia') && !(q.id == 'nome_gestante' && _firstIntroPlayed) ? _introForQuestion(q) : '';
+    final introduction = (isSectionStart || q.id == 'ubs_referencia') && !(q.id == 'nome_gestante' && _firstIntroPlayed) && !(q.id == 'observacoes_finais' && _observationIntroPlayed) ? _introForQuestion(q) : '';
     final intro = ChatMessage(text: introduction, isUser: false, addressByName: true).textForAccount(signedIn: _auth?.signedIn == true, accountName: _auth?.user?['name']);
     return _buildAdaptivePanel(
       section: _displayWording(q.section),
@@ -1407,10 +1445,12 @@ class _ChatScreenState extends State<ChatScreen> {
         child: Column(
           children: [
             Expanded(
-              child: _awaitingPronouns
+              child: _showCompletionIntro
+                  ? _buildAnimationScene(_PlanAnimationScene.completion)
+                  : _awaitingPronouns
                   ? _buildPronounsCard()
                   : _currentQuestion >= 0
-                      ? (_showFirstIntro ? _buildFirstIntro() : _showDueIntro ? _buildFirstIntro(dueDate: true) : _buildQuestionCard())
+                      ? (_showFirstIntro ? _buildAnimationScene(_PlanAnimationScene.welcome) : _showDueIntro ? _buildAnimationScene(_PlanAnimationScene.dueDate) : _showObservationIntro ? _buildAnimationScene(_PlanAnimationScene.observations) : _buildQuestionCard())
                       : ListView.builder(
                 controller: _scrollController,
                 padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
@@ -1463,7 +1503,7 @@ class _ChatScreenState extends State<ChatScreen> {
             // da tela com um campo desabilitado e avisos repetidos.
             // O campo reaparece automaticamente quando a usuaria escolhe
             // escrever uma resposta ou retorna ao chat.
-            if (!_showFirstIntro && !_showDueIntro && (_textInputEnabled || (!_awaitingPronouns && _currentQuestion < 0)))
+            if (!_sceneVisible && (_textInputEnabled || (!_awaitingPronouns && _currentQuestion < 0)))
               _ChatInput(
                 controller: _controller,
                 focusNode: _inputFocusNode,
