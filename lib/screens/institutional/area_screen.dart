@@ -1,3 +1,4 @@
+import 'questionnaire_admin_screen.dart';
 import 'package:flutter/material.dart';
 import '../../config/app_routes.dart';
 import '../../services/institutional/runtime.dart';
@@ -88,7 +89,7 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
     if (mounted)
       setState(() {
         _profile = profile;
-        if (!_globalAdmin && ['knowledge','delegation','admins'].contains(_adminSection)) _adminSection = 'professionals';
+        if (!_globalAdmin && ['knowledge','delegation','admins','questionnaire'].contains(_adminSection)) _adminSection = 'professionals';
         _questions = [];
         _team = [];
         _patients = []; _adminCandidates = []; _adminRequests = []; _globalAdmins = [];
@@ -359,12 +360,20 @@ class _InstitutionalAreaScreenState extends State<InstitutionalAreaScreen> {
               _adminTile('professionals', 'Aprovar profissionais', 'Solicitações de acesso', Icons.badge_outlined, width, count: _team.length),
               _adminTile('patients', 'Vínculos de gestantes', 'Solicitações de UBS', Icons.link, width, count: _patients.length),
               if (_globalAdmin) _adminTile('knowledge', 'Base educativa', 'Conteúdo do chat', Icons.menu_book_outlined, width),
+              if (_globalAdmin) _adminTile('questionnaire', 'Gerenciar Plano de Parto', 'Perguntas, relatórios e versões', Icons.fact_check_outlined, width),
               if (_globalAdmin) _adminTile('admins', 'Administração geral', 'Administradores e promoções', Icons.admin_panel_settings_outlined, width, count: _adminRequests.length),
               if (_globalAdmin) _adminTile('delegation', 'Administradores locais', 'Conceder ou retirar acesso', Icons.shield_outlined, width),
               _adminTile('access', 'Revogar acessos', 'Permissões e vínculos', Icons.admin_panel_settings_outlined, width),
             ]);
           }),
           const SizedBox(height: 22),
+          if (_globalAdmin && _adminSection == 'questionnaire') SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            const Text('Gerenciar Plano de Parto', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+            const Text('Edite perguntas, alternativas e explicações em rascunhos. Confira os PDFs antes de publicar.'),
+            button('Abrir editor de questionário', () async {
+              await Navigator.push(context, MaterialPageRoute(builder: (_) => QuestionnaireAdminScreen(api: runtime!.api)));
+            }),
+          ])),
           if (_globalAdmin && _adminSection == 'knowledge') SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const Text('Base educativa da Petita', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
             const Text('Publique apenas orientações educativas revisadas pela equipe, sem informações pessoais de gestantes. As respostas são exibidas no chat.'),
