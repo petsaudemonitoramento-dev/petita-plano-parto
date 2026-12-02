@@ -170,7 +170,6 @@ class NeonApiClient {
     String? dppIso,
     String? companion,
     required Map<String, List<String>> answers,
-    int? questionnaireVersion,
   }) =>
       _request('POST', '/api/plans', body: {
         'id': _id(id),
@@ -179,7 +178,24 @@ class NeonApiClient {
         'dpp': dppIso,
         'companion': companion,
         'answers': answers,
-        if (questionnaireVersion != null) 'questionnaire_version': questionnaireVersion,
+      });
+  Future<List<Map<String, dynamic>>> syncVersionedPlan({
+    required String id,
+    required int expectedRevision,
+    String? patientName,
+    String? dppIso,
+    String? companion,
+    required Map<String, List<String>> answers,
+    required int questionnaireVersion,
+  }) =>
+      _request('POST', '/api/plans', body: {
+        'id': _id(id),
+        'expected_revision': expectedRevision,
+        'patient_name': patientName,
+        'dpp': dppIso,
+        'companion': companion,
+        'answers': answers,
+        'questionnaire_version': questionnaireVersion,
       });
   Future<List<Map<String, dynamic>>> getUbsPreference() =>
       _request('GET', '/api/patient/ubs-preference');
