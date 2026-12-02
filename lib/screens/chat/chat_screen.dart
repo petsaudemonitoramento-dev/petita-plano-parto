@@ -101,6 +101,19 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _observationIntroPlayed = false;
   bool _showObservationIntro = false;
   bool _showCompletionIntro = false;
+  bool _completionPlayed = false;
+  final _visitedQuestions = <String>{};
+  Set<String> _deferredQuestions = {};
+  bool _revisiting = false;
+  String _initialDraft = '';
+  Set<String> _initialSelections = {};
+  bool _initialKnownDpp = false;
+  List<String> _savedValues = [];
+  bool get _draftChanged => _controller.text != _initialDraft ||
+      !setEquals(_multiSelection, _initialSelections) ||
+      (_isDppInput && (_useKnownDpp != _initialKnownDpp || _calculatedDpp != null));
+  bool get _canMove => !_answering && !_petitaSearching && !_sceneVisible && !_awaitingPronouns;
+  bool get _currentDeferred => _currentQuestion >= 0 && _currentQuestion < _questions.length && _deferredQuestions.contains(_questions[_currentQuestion].id);
   bool get _sceneVisible => _showFirstIntro || _showDueIntro || _showObservationIntro || _showCompletionIntro;
   bool _answering = false;
   bool _confirmingSelection = false;
@@ -249,7 +262,7 @@ class _ChatScreenState extends State<ChatScreen> {
         setState(() {
           _enteredDum = text;
           _calculatedDpp = due;
-          _showDueIntro = !MediaQuery.of(context).disableAnimations;
+          _showDueIntro = !_revisiting && !MediaQuery.of(context).disableAnimations;
           _dppError = null;
           _textInputEnabled = false;
           _writingModeSelected = false;
@@ -272,7 +285,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_currentQuestion >= 0) {
       final q = _questions[_currentQuestion];
       if (q.multiple) {
-        final values = {..._multiSelection, text}.toList();
+        final values = {..._multiSelection, ...(text == _initialDraft.trim() && _initialDraft.isNotEmpty ? _savedValues.where((v) => !q.options.contains(v)) : [text])}.toList();
         setState(() => _messages.add(ChatMessage(text: values.join(', '), isUser: true)));
         await _answerCurrentQuestion(values);
       } else {
@@ -397,6 +410,10 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!mounted) return;
     final answeredIds = _answers.map((answer) => answer.questionId).toSet();
     final pending = await _storage.loadConsultationPending();
+    if (!mounted) return;
+    _deferredQuestions = pending;
+    _visitedQuestions.clear();
+    _completionPlayed = false;
     final next = _questions.indexWhere((question) => !answeredIds.contains(question.id) && !pending.contains(question.id));
     if (next < 0) {
       if (mounted) Navigator.pushNamed(context, AppRoutes.summary);
@@ -437,6 +454,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _setPetitaSearching(false);
     final q = _questions[_currentQuestion];
     _multiSelection.clear();
+    _controller.clear();
     _showCardExplanation = false;
     _cardFeedback = null;
     _dppError = null;
@@ -455,14 +473,39 @@ class _ChatScreenState extends State<ChatScreen> {
       options.add('Quero entender melhor');
     }
     final intro = _introForQuestion(q);
+    _savedValues = _answers.where((a) => a.questionId == q.id).expand((a) => a.values).toList();
+    _revisiting = !_visitedQuestions.add(q.id) || _savedValues.isNotEmpty || _deferredQuestions.contains(q.id);
     setState(() {
       _textInputEnabled = q.options.isEmpty || q.id == 'nome_gestante' || q.id == 'observacoes_finais';
       _writingModeSelected = _textInputEnabled;
+      if (_savedValues.isNotEmpty) {
+        if (q.id == 'dpp') {
+          _useKnownDpp = true;
+          _controller.text = _savedValues.first;
+          _textInputEnabled = _writingModeSelected = true;
+        } else if (q.multiple) {
+          _multiSelection.addAll(_savedValues.where(q.options.contains));
+          final custom = _savedValues.where((v) => !q.options.contains(v)).toList();
+          if (custom.isNotEmpty) {
+            _controller.text = custom.join('\n');
+            _textInputEnabled = _writingModeSelected = true;
+          }
+        } else if (!q.options.contains(_savedValues.first)) {
+          _controller.text = _savedValues.first;
+          _textInputEnabled = _writingModeSelected = true;
+        } else if (q.id == 'nome_gestante' || q.id == 'observacoes_finais') {
+          // The saved alternative is highlighted; it is not a typed answer.
+          _controller.clear();
+        }
+      }
+      _initialDraft = _controller.text;
+      _initialSelections = {..._multiSelection};
+      _initialKnownDpp = _useKnownDpp;
       if (q.id == 'nome_gestante' && !_firstIntroPlayed && _answers.isEmpty && !MediaQuery.of(context).disableAnimations) {
         _showFirstIntro = true;
         _firstIntroPlayed = true;
       }
-      if (q.id == 'observacoes_finais' && !_observationIntroPlayed && !MediaQuery.of(context).disableAnimations) {
+      if (q.id == 'observacoes_finais' && !_revisiting && !_observationIntroPlayed && !MediaQuery.of(context).disableAnimations) {
         _showObservationIntro = true;
         _observationIntroPlayed = true;
       }
@@ -546,21 +589,10 @@ class _ChatScreenState extends State<ChatScreen> {
     if (confirmSelection) setState(() { _confirmingSelection = true; _cardFeedback = null; });
     final previousAnswers = List<BirthPlanAnswer>.from(_answers);
     try {
-      _answers.removeWhere((a) => a.questionId == q.id);
-      _answers.add(BirthPlanAnswer(questionId: q.id, values: cleaned));
-      String? gestationalEstimate;
-      if (q.id == 'dpp') {
-        gestationalEstimate = GestationalAgeService.estimate(cleaned.first);
-        _answers.removeWhere((a) => a.questionId == 'semanas_gestacao');
-        if (gestationalEstimate != null) {
-          _answers.add(BirthPlanAnswer(
-            questionId: 'semanas_gestacao',
-            values: [gestationalEstimate],
-          ));
-        }
-      }
-      await _storage.saveAnswers(_answers);
-      await _storage.resolveQuestionForConsultation(q.id);
+      _answers = await _storage.savePlanAnswer(q.id, cleaned);
+      _deferredQuestions = await _storage.loadConsultationPending();
+      _savedValues = cleaned;
+      final gestationalEstimate = q.id == 'dpp' ? GestationalAgeService.estimate(cleaned.first) : null;
       if (!mounted) return;
       // Allow the confirmation color to be visible before leaving the card.
       if (confirmSelection) await Future<void>.delayed(const Duration(milliseconds: 240));
@@ -585,12 +617,12 @@ class _ChatScreenState extends State<ChatScreen> {
         await _showCurrentQuestion();
       }
     } on LocalPersistenceException {
-      _answers = previousAnswers;
+      try { _answers = await _storage.loadAnswers(); } catch (_) { _answers = previousAnswers; }
       _controller.text = cleaned.join(", ");
       if (mounted) showLocalPersistenceError(context);
     } finally {
       _answering = false;
-      if (_confirmingSelection && mounted) setState(() => _confirmingSelection = false);
+      if (mounted) setState(() => _confirmingSelection = false);
     }
   }
 
@@ -902,7 +934,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (_currentQuestion >= 0 && _questions[_currentQuestion].multiple) {
       if (option == 'Concluir seleção') {
-        if (_multiSelection.isEmpty) {
+        if (_multiSelection.isEmpty && _controller.text.trim().isEmpty) {
           setState(() {
             _cardFeedback = 'Selecione pelo menos uma opção ou toque em “Escrever minha resposta”.';
             _messages.add(ChatMessage(
@@ -916,8 +948,9 @@ class _ChatScreenState extends State<ChatScreen> {
           _scrollToBottom();
           return;
         }
-        setState(() => _messages.add(ChatMessage(text: _multiSelection.join(', '), isUser: true)));
-        await _answerCurrentQuestion(_multiSelection.toList(), confirmSelection: true);
+        final values = _reviewMultipleValues();
+        setState(() => _messages.add(ChatMessage(text: values.join(', '), isUser: true)));
+        await _answerCurrentQuestion(values, confirmSelection: true);
         return;
       }
       setState(() {
@@ -936,6 +969,91 @@ class _ChatScreenState extends State<ChatScreen> {
     _send(option);
   }
 
+
+  List<String> _reviewMultipleValues() {
+    final typed = _controller.text.trim();
+    final custom = typed == _initialDraft.trim() && _initialDraft.isNotEmpty
+        ? _savedValues.where((v) => !_questions[_currentQuestion].options.contains(v))
+        : [if (typed.isNotEmpty) typed];
+    return {..._multiSelection, ...custom}.toList();
+  }
+
+  int _adjacentQuestion(int direction) {
+    var target = _currentQuestion + direction;
+    if (target >= 0 && target < _questions.length &&
+        _questions[target].id == 'semanas_gestacao' && _weeksCalculatedAutomatically) {
+      target += direction;
+    }
+    return target;
+  }
+
+  Future<void> _previousQuestion() async {
+    if (!_canMove || _adjacentQuestion(-1) < 0) return;
+    if (_draftChanged) {
+      final discard = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        title: const Text('Descartar alterações não salvas?'),
+        content: const Text('As respostas já salvas serão mantidas. O texto ou as escolhas ainda não confirmados nesta pergunta serão descartados.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Continuar editando')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Voltar sem salvar')),
+        ],
+      ));
+      if (!mounted || discard != true || !_canMove) return;
+    }
+    _inputFocusNode.unfocus();
+    _treatmentAcknowledgement = null;
+    _currentQuestion = _adjacentQuestion(-1);
+    await _showCurrentQuestion();
+  }
+
+  Future<void> _nextQuestion() async {
+    if (!_canMove) return;
+    final q = _questions[_currentQuestion];
+    if (_calculatedDpp != null) {
+      await _confirmCalculatedDpp();
+      return;
+    }
+    if (_draftChanged || (_savedValues.isEmpty && !_currentDeferred)) {
+      if (_isDppInput) {
+        if (_controller.text.trim().isNotEmpty) await _send();
+      } else if (q.multiple) {
+        final values = _reviewMultipleValues();
+        if (values.isNotEmpty) await _answerCurrentQuestion(values, confirmSelection: true);
+      } else if (_controller.text.trim().isNotEmpty) {
+        await _send();
+      }
+      return;
+    }
+    if (_savedValues.isEmpty && !_currentDeferred) return;
+    _inputFocusNode.unfocus();
+    _treatmentAcknowledgement = null;
+    _currentQuestion = _adjacentQuestion(1);
+    if (_currentQuestion >= _questions.length) {
+      _completePlan(deferredLast: _savedValues.isEmpty && _deferredQuestions.contains(q.id));
+    } else {
+      await _showCurrentQuestion();
+    }
+  }
+
+  Widget _questionNavigation() {
+    final enabled = _canMove;
+    final next = _calculatedDpp != null || _controller.text.trim().isNotEmpty ||
+        _multiSelection.isNotEmpty || (!_draftChanged && (_savedValues.isNotEmpty || _currentDeferred));
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Divider(height: 20),
+      if (_currentDeferred && _savedValues.isEmpty)
+        const Text('Esta pergunta está reservada para a próxima consulta.', style: TextStyle(fontSize: 12)),
+      Row(children: [
+        TextButton.icon(key: const Key('petita_previous_question'),
+          onPressed: enabled && _adjacentQuestion(-1) >= 0 ? _previousQuestion : null,
+          icon: const Icon(Icons.chevron_left), label: const Text('Anterior')),
+        const Spacer(),
+        TextButton(key: const Key('petita_next_question'),
+          onPressed: enabled && next ? _nextQuestion : null,
+          child: const Row(mainAxisSize: MainAxisSize.min, children: [Text('Próxima'), Icon(Icons.chevron_right)])),
+      ]),
+    ]);
+  }
 
   void _resetCardScrollToTop() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1032,7 +1150,7 @@ class _ChatScreenState extends State<ChatScreen> {
   bool get _canDeferCurrentQuestion {
     if (_currentQuestion < 0 || _currentQuestion >= _questions.length) return false;
     const administrative = {'nome_gestante', 'ubs_referencia', 'dpp', 'semanas_gestacao'};
-    return !administrative.contains(_questions[_currentQuestion].id);
+    return _savedValues.isEmpty && !administrative.contains(_questions[_currentQuestion].id);
   }
 
   Future<void> _deferCurrentQuestion({bool unknownDate = false}) async {
@@ -1040,7 +1158,9 @@ class _ChatScreenState extends State<ChatScreen> {
     _answering = true;
     try {
       final q = _questions[_currentQuestion];
+      if (_savedValues.isNotEmpty) return;
       if (!await confirmLocalChange(context, () => _storage.deferQuestionForConsultation(q.id))) return;
+      _deferredQuestions.add(q.id);
       if (!mounted) return;
       _controller.clear();
       _inputFocusNode.unfocus();
@@ -1060,6 +1180,7 @@ class _ChatScreenState extends State<ChatScreen> {
       }
     } finally {
       _answering = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -1078,7 +1199,8 @@ class _ChatScreenState extends State<ChatScreen> {
       _showFirstIntro = false;
       _showDueIntro = false;
       _showObservationIntro = false;
-      _showCompletionIntro = !MediaQuery.of(context).disableAnimations;
+      _showCompletionIntro = !_completionPlayed && !MediaQuery.of(context).disableAnimations;
+      _completionPlayed = true;
     });
     if (!_showCompletionIntro) _scrollToBottom();
   }
@@ -1228,7 +1350,7 @@ class _ChatScreenState extends State<ChatScreen> {
           const SizedBox(height: 14),
           OutlinedButton(onPressed: () => _changeDateMode(!_useKnownDpp),
             child: Text(_useKnownDpp ? 'Calcular pela última menstruação' : 'Já sei minha DPP pelo pré-natal', textAlign: TextAlign.center)),
-          TextButton(onPressed: () => _deferCurrentQuestion(unknownDate: true),
+          if (_savedValues.isEmpty) TextButton(onPressed: () => _deferCurrentQuestion(unknownDate: true),
             child: const Text('Não sei informar', textAlign: TextAlign.center)),
         ] else ...[
           const Text('Que momento especial! 💜', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: AppColors.petDarkBlue)),
@@ -1260,6 +1382,7 @@ class _ChatScreenState extends State<ChatScreen> {
           padding: EdgeInsets.symmetric(vertical: 10),
           child: Text('A DUM é o primeiro dia da última menstruação. Somamos 280 dias para estimar a DPP. Ciclos irregulares ou uma DUM incerta podem alterar a estimativa. Use a DPP definida pelo pré-natal quando disponível.')),
         _buildQuestionSupport(voiceLabel: due == null ? 'Ouvir pergunta' : 'Ouvir previsão', hasExplanation: true),
+        _questionNavigation(),
       ]),
     );
   }
@@ -1365,7 +1488,7 @@ class _ChatScreenState extends State<ChatScreen> {
               )),
           const SizedBox(height: 14),
           ...options.map((option) {
-            final isSelected = (q.multiple && _multiSelection.contains(option)) ||
+            final isSelected = (q.multiple && _multiSelection.contains(option)) || (!q.multiple && _savedValues.contains(option)) ||
                 (option == 'Escrever minha resposta' && _writingModeSelected);
             return Padding(
               padding: const EdgeInsets.only(bottom: 9),
@@ -1430,6 +1553,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
           ],
           _buildQuestionSupport(voiceLabel: 'Ouvir pergunta', hasExplanation: explanation != null),
+          _questionNavigation(),
         ],
       ),
     );
@@ -1510,7 +1634,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 enabled: _textInputEnabled,
                 dateInput: _isDppInput,
                 errorText: _isDppInput ? _dppError : null,
-                onChanged: (_) { if (_dppError != null) setState(() => _dppError = null); },
+                onChanged: (_) { setState(() => _dppError = null); },
                 onSend: () => _send(),
               ),
           ],
