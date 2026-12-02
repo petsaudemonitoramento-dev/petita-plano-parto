@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plano_parto_pet_saude/screens/chat/chat_screen.dart';
 import 'package:plano_parto_pet_saude/screens/birth_plan/birth_plan_summary_screen.dart';
 import 'package:plano_parto_pet_saude/services/birth_plan_flow_service.dart';
+import 'package:plano_parto_pet_saude/services/birth_plan_explanations.dart';
 import 'package:plano_parto_pet_saude/services/storage_service.dart';
 import 'package:plano_parto_pet_saude/models/treatment_preferences.dart';
 import 'package:plano_parto_pet_saude/models/birth_plan_answer.dart';
@@ -11,6 +12,19 @@ import 'support/offline_helpers.dart';
 
 void main() {
   setUp(resetOfflineState);
+
+  test('pain relief specifies peridural without adding a question', () async {
+    final questions = await BirthPlanFlowService().loadQuestions();
+    expect(questions, hasLength(31));
+    final pain = questions.singleWhere((q) => q.id == 'alivio_dor');
+    expect(pain.multiple, isTrue);
+    expect(pain.options, contains('Analgesia medicamentosa (peridural), se indicada e disponível'));
+    expect(pain.options, isNot(contains('Analgesia medicamentosa, se indicada e disponível')));
+    final explanation = BirthPlanExplanations.forQuestion(pain.id);
+    expect(explanation, contains('peridural'));
+    expect(explanation, contains('epidural'));
+    expect(explanation, contains('contraindicações'));
+  });
 
   Future<void> openChat(WidgetTester tester) async {
     setViewport(tester, const Size(800, 1200));
