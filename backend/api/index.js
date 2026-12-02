@@ -4,8 +4,9 @@ import {identify} from '../lib/auth.js';
 import {execute} from '../lib/db.js';
 import {authorizedWorker,drainAccessMail} from '../lib/access-mail.js';
 import {route,problem,publicError} from '../lib/routes.js';
-const limit=16384;
 async function readBody(req) {
+  const path=new URL(req.url,'https://petita.invalid').pathname;
+  const limit=path==='/api/admin/questionnaire/draft'?190000:16384;
   if(req.method!=='POST') return {};
   if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']??'')) throw problem(415,'JSON obrigatório');
   if(Number(req.headers['content-length']??0)>limit) throw problem(413,'Corpo grande');
