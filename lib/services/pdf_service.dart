@@ -131,6 +131,8 @@ class PdfService {
     required List<BirthPlanAnswer> answers,
     BirthPlanPdfFormat format = BirthPlanPdfFormat.declaracao,
     TreatmentPreferences? treatment,
+    int? questionnaireVersion,
+    bool preview = false,
   }) async {
     // Embed both weights of one family; never rely on reader substitutions or
     // switch families for punctuation in the middle of a paragraph.
@@ -151,6 +153,11 @@ class PdfService {
     final logoPetAvatar = resources.logoPetAvatar;
     final logoUfcg = resources.logoUfcg;
     final map = {for (final a in answers) a.questionId: a.values};
+    if (questionnaireVersion != null || preview || questions.any((q) => q.reportTitle != null)) {
+      return _buildVersionedPdf(doc: doc, resources: resources, questions: questions,
+        map: map, format: format, treatment: treatment,
+        questionnaireVersion: questionnaireVersion, preview: preview);
+    }
 
     if (format == BirthPlanPdfFormat.resumoVisual) {
       doc.addPage(pw.Page(
@@ -210,6 +217,99 @@ class PdfService {
     } on StateError {
       throw BirthPlanPdfTooLongException();
     }
+  }
+
+  /// Dynamic reports use the pinned instrument, including all saved values.
+  /// Pagination replaces fixed card truncation for a variable-length instrument.
+  Future<Uint8List> _buildVersionedPdf({
+    required pw.Document doc,
+    required _PdfResources resources,
+    required List<BirthPlanQuestion> questions,
+    required Map<String, List<String>> map,
+    required BirthPlanPdfFormat format,
+    required TreatmentPreferences? treatment,
+    required int? questionnaireVersion,
+    required bool preview,
+  }) async {
+    if (map.keys.any((id) => !questions.any((q) => q.id == id))) {
+      throw StateError('Respostas sem definição correspondente.');
+    }
+    final declaration = format == BirthPlanPdfFormat.declaracao;
+    final visible = questions.where((q) => map.containsKey(q.id)).toList();
+    String? lastSection;
+    final content = <pw.Widget>[];
+    for (final q in visible) {
+      if (q.section != lastSection) {
+        lastSection = q.section;
+        content.add(pw.NewPage(freeSpace: 85));
+        content.add(pw.Container(
+          color: _borderPink,
+          padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: pw.Text(q.section, style: pw.TextStyle(fontSize: 12, color: _darkBlue, fontWeight: pw.FontWeight.bold)),
+        ));
+        content.add(pw.SizedBox(height: 6));
+      } else {
+        content.add(pw.NewPage(freeSpace: 50));
+      }
+      content.add(pw.Text(q.reportTitle ?? q.question,
+        style: pw.TextStyle(fontSize: 11, color: _darkBlue, fontWeight: pw.FontWeight.bold),
+        overflow: pw.TextOverflow.span));
+      for (final value in map[q.id]!) {
+        content.add(pw.Text(value, style: const pw.TextStyle(fontSize: 10.5, lineSpacing: 1.5),
+          overflow: pw.TextOverflow.span));
+      }
+      content.add(pw.SizedBox(height: 8));
+    }
+    doc.addPage(pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      maxPages: 100,
+      margin: const pw.EdgeInsets.all(28),
+      header: (context) => pw.Padding(
+        padding: const pw.EdgeInsets.only(bottom: 12),
+        child: pw.Column(children: [
+          pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+            pw.Image(resources.logoUfcg, width: 60, height: 32, fit: pw.BoxFit.contain),
+            pw.Expanded(child: pw.Column(children: [
+              pw.Text('PLANO DE PARTO', textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold, color: _darkBlue)),
+              pw.Text(declaration ? 'Declaração de preferências' : 'Resumo visual e registro completo',
+                textAlign: pw.TextAlign.center, style: const pw.TextStyle(fontSize: 9)),
+              if (preview) pw.Text('PRÉVIA — DADOS FICTÍCIOS', style: pw.TextStyle(fontSize: 10, color: _pink)),
+              if (questionnaireVersion != null) pw.Text('Questionário v$questionnaireVersion', style: const pw.TextStyle(fontSize: 8)),
+            ])),
+            pw.Image(resources.logoPet, width: 60, height: 32, fit: pw.BoxFit.contain),
+          ]),
+          pw.SizedBox(height: 6),
+          pw.Container(height: 1, color: _borderPink),
+        ]),
+      ),
+      footer: (context) => pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+        pw.Text('PET Saúde • UFCG • Petita', style: const pw.TextStyle(fontSize: 8)),
+        pw.Text('Página ${context.pageNumber} de ${context.pagesCount}', style: const pw.TextStyle(fontSize: 8)),
+      ]),
+      build: (_) => [
+        if (declaration) pw.Text('Manifesto minhas preferências para o trabalho de parto, o nascimento e os cuidados iniciais com meu bebê.', style: const pw.TextStyle(fontSize: 11)),
+        if (treatment != null && treatment.includeInPdf && treatment.hasPronouns)
+          pw.Text('Preferência de tratamento: ${treatment.pronouns}', style: const pw.TextStyle(fontSize: 10)),
+        pw.SizedBox(height: 10),
+        ...content,
+        if (visible.isEmpty) pw.Text('Nenhuma preferência registrada.'),
+        pw.SizedBox(height: 10),
+        pw.Text('Este plano expressa preferências e não substitui o diálogo, o consentimento informado ou a avaliação clínica.',
+          style: const pw.TextStyle(fontSize: 10)),
+        if (declaration) ...[
+          pw.NewPage(freeSpace: 105),
+          pw.SizedBox(height: 12),
+          pw.Text('Local: _______________________  Data: ____/____/________', style: const pw.TextStyle(fontSize: 10)),
+          pw.SizedBox(height: 34),
+          pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+            _signature('Assinatura da gestante'),
+            _signature('Assinatura do(a) profissional de saúde'),
+          ]),
+        ],
+      ],
+    ));
+    return doc.save();
   }
 
   Future<pw.MemoryImage> _loadLogoOrMascot(String path, pw.MemoryImage fallback) async {
