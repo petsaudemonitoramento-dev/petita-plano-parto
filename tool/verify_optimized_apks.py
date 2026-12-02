@@ -41,7 +41,7 @@ def cert(apk):
     output = run(a.build_tools / 'apksigner', 'verify', '--verbose', '--print-certs', apk)
     digests = []
     for line in output.splitlines():
-        match = re.fullmatch(r'\s*Signer\s+#?\d+\s+certificate(?:\s+#?\d+)?\s+SHA-256\s+digest\s*:\s*([0-9a-fA-F:\s]+)\s*', line, re.IGNORECASE)
+        match = re.fullmatch(r'\s*(?:V\d+(?:\.\d+)?\s+Signer(?:\s+#?\d+)?\s*:\s*|Signer\s+#?\d+\s+)certificate(?:\s+#?\d+)?\s+SHA-256\s+digest\s*:\s*([0-9a-fA-F:\s]+)\s*', line, re.IGNORECASE)
         if match:
             digest = re.sub(r'[:\s]', '', match.group(1)).lower()
             if re.fullmatch(r'[0-9a-f]{64}', digest):
