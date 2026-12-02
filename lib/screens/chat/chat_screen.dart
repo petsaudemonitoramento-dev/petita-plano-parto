@@ -1043,15 +1043,41 @@ class _ChatScreenState extends State<ChatScreen> {
       const Divider(height: 20),
       if (_currentDeferred && _savedValues.isEmpty)
         const Text('Esta pergunta está reservada para a próxima consulta.', style: TextStyle(fontSize: 12)),
-      Row(children: [
-        TextButton.icon(key: const Key('petita_previous_question'),
-          onPressed: enabled && _adjacentQuestion(-1) >= 0 ? _previousQuestion : null,
-          icon: const Icon(Icons.chevron_left), label: const Text('Anterior')),
-        const Spacer(),
-        TextButton(key: const Key('petita_next_question'),
-          onPressed: enabled && next ? _nextQuestion : null,
-          child: const Row(mainAxisSize: MainAxisSize.min, children: [Text('Próxima'), Icon(Icons.chevron_right)])),
-      ]),
+      // Buttons share the actual width of the speech card, not the screen.
+      // Compact cards use stacked icon/label inside each touch target.
+      LayoutBuilder(builder: (context, constraints) {
+        final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+        final compact = constraints.maxWidth < 340 * scale;
+        Widget navigationButton({required Key key, required String label,
+          required IconData icon, required VoidCallback? onPressed, bool trailing = false}) {
+          final text = Text(label, textAlign: TextAlign.center, softWrap: true);
+          final symbol = Icon(icon, size: 20);
+          return TextButton(key: key, onPressed: onPressed,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+            ),
+            child: compact
+              ? Column(mainAxisSize: MainAxisSize.min, children: [symbol, const SizedBox(height: 2), text])
+              : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  if (!trailing) symbol,
+                  const SizedBox(width: 4),
+                  Flexible(child: text),
+                  const SizedBox(width: 4),
+                  if (trailing) symbol,
+                ]),
+          );
+        }
+        return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: navigationButton(key: const Key('petita_previous_question'),
+            label: 'Anterior', icon: Icons.chevron_left,
+            onPressed: enabled && _adjacentQuestion(-1) >= 0 ? _previousQuestion : null)),
+          const SizedBox(width: 4),
+          Expanded(child: navigationButton(key: const Key('petita_next_question'),
+            label: 'Próxima', icon: Icons.chevron_right, trailing: true,
+            onPressed: enabled && next ? _nextQuestion : null)),
+        ]);
+      }),
     ]);
   }
 
