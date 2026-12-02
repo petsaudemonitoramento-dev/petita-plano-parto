@@ -13,7 +13,7 @@ function answers(v, version = null) {
   for (const values of Object.values(v)) {
     if(!Array.isArray(values)||values.length>30||values.some(x=>typeof x!=='string'||x.length>1500)) invalid();
   }
-  if(Buffer.byteLength(JSON.stringify(v))>12000) invalid();
+  if(Buffer.byteLength(JSON.stringify(v))>(version==null?12000:64000)) invalid();
   return JSON.stringify(v);
 }
 const positiveVersion=v=>{if(!Number.isSafeInteger(v)||v<1||v>2147483647)invalid();return v;};
