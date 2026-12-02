@@ -591,7 +591,6 @@ class _ChatScreenState extends State<ChatScreen> {
     try {
       _answers = await _storage.savePlanAnswer(q.id, cleaned);
       _deferredQuestions = await _storage.loadConsultationPending();
-      _savedValues = cleaned;
       final gestationalEstimate = q.id == 'dpp' ? GestationalAgeService.estimate(cleaned.first) : null;
       if (!mounted) return;
       // Allow the confirmation color to be visible before leaving the card.
@@ -934,7 +933,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (_currentQuestion >= 0 && _questions[_currentQuestion].multiple) {
       if (option == 'Concluir seleção') {
-        if (_multiSelection.isEmpty && _controller.text.trim().isEmpty) {
+        if (_reviewMultipleValues().isEmpty) {
           setState(() {
             _cardFeedback = 'Selecione pelo menos uma opção ou toque em “Escrever minha resposta”.';
             _messages.add(ChatMessage(
@@ -971,7 +970,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
 
   List<String> _reviewMultipleValues() {
-    final typed = _controller.text.trim();
+    final typed = _writingModeSelected ? _controller.text.trim() : _initialDraft.trim();
     final custom = typed == _initialDraft.trim() && _initialDraft.isNotEmpty
         ? _savedValues.where((v) => !_questions[_currentQuestion].options.contains(v))
         : [if (typed.isNotEmpty) typed];
@@ -1037,8 +1036,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _questionNavigation() {
     final enabled = _canMove;
-    final next = _calculatedDpp != null || _controller.text.trim().isNotEmpty ||
-        _multiSelection.isNotEmpty || (!_draftChanged && (_savedValues.isNotEmpty || _currentDeferred));
+    final q = _questions[_currentQuestion];
+    final next = _calculatedDpp != null || (_textInputEnabled && _controller.text.trim().isNotEmpty) ||
+        (q.multiple && _reviewMultipleValues().isNotEmpty) || (!_draftChanged && (_savedValues.isNotEmpty || _currentDeferred));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Divider(height: 20),
       if (_currentDeferred && _savedValues.isEmpty)
