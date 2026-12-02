@@ -32,7 +32,12 @@ function questionnaire(v) {
   });
   if(coreOrder.some((id,i)=>result[i].id!==id)||result.at(-1).id!=='observacoes_finais')invalid();
   if(result[1].options.length!==0||result.slice(0,4).some(q=>q.multiple)||result.at(-1).multiple)invalid();
-  if(!result[0].options.includes('Prefiro não informar')||!result[3].options.includes('Outra UBS')||!result[3].allowOther)invalid();
+  const protectedCore=[{"id":"nome_gestante","options":["Prefiro não informar"],"allowOther":false,"multiple":false},{"id":"dpp","options":[],"allowOther":false,"multiple":false},{"id":"semanas_gestacao","options":["Menos de 12 semanas","12 a 19 semanas","20 a 27 semanas","28 a 36 semanas","37 semanas ou mais","Não sei informar","Prefiro não informar"],"allowOther":false,"multiple":false},{"id":"ubs_referencia","options":["UBS - Estação Velha","UBS - Antônio Aurélio Ventura (Cinza)","UBS - Romualdo Brito de Figueiredo","Outra UBS"],"allowOther":true,"multiple":false}];
+  for(let i=0;i<protectedCore.length;i++){
+    const original=protectedCore[i], revised=result[i];
+    if(JSON.stringify(revised.options)!==JSON.stringify(original.options)||revised.allowOther!==original.allowOther||revised.multiple!==original.multiple)invalid();
+  }
+  if(result[1].reportTitle!=='Data provável do parto (DPP)'||result[2].reportTitle!=='Idade gestacional')invalid();
   return JSON.stringify(result);
 }
 const nullableText=(v,max)=>v==null?null:text(v,1,max);
@@ -82,16 +87,22 @@ export function route(method, path, body = {}) {
     return {...q("insert into petita.sync_consent_events(patient_id,terms_version,operation_id,action) values(petita_private.actor_id(),$1,$2::uuid,$3) on conflict(patient_id,operation_id) do nothing returning terms_version,action,created_at",[consentVersion,uuid(body.operation_id),grant?'grant':'withdraw']), requireRow:true, actorLock:true};
   }
   if (method==='GET' && path==='/api/plans') {
-    noBody(body); return q('select id,patient_name,dpp,companion,answers_json,revision,updated_at,questionnaire_version from petita.birth_plans order by updated_at desc limit 25');
+    noBody(body); return q("select id,patient_name,dpp,companion,answers_json,revision,updated_at,(to_jsonb(birth_plans)->>'questionnaire_version')::integer as questionnaire_version from petita.birth_plans order by updated_at desc limit 25");
   }
   if (method==='POST' && path==='/api/plans') {
     only(body,['id','expected_revision','patient_name','dpp','companion','answers','questionnaire_version']);
     const version=body.questionnaire_version==null?null:positiveVersion(body.questionnaire_version);
     const rev=body.expected_revision;
     if(!Number.isInteger(rev)||rev<0||rev>2147483646) invalid();
-    const params=[uuid(body.id),nullableText(body.patient_name,240),isoDate(body.dpp),nullableText(body.companion,240),answers(body.answers,version),version];
-    if(rev===0) return {...q('insert into petita.birth_plans(id,patient_id,ubs_code,patient_name,dpp,companion,answers_json,questionnaire_version) values($1::uuid,petita_private.actor_id(),petita_private.actor_ubs(),$2,$3::date,$4,$5::jsonb,$6::integer) on conflict(id) do nothing returning id,revision,updated_at',params), requireRow:true, actorLock:true};
-    return {...q('update petita.birth_plans set patient_name=$2,dpp=$3::date,companion=$4,answers_json=$5::jsonb,ubs_code=petita_private.actor_ubs(),revision=revision+1 where id=$1::uuid and revision=$7 and questionnaire_version IS NOT DISTINCT FROM $6::integer returning id,revision,updated_at',[...params,rev]),requireRow:true,actorLock:true};
+    const params=[uuid(body.id),nullableText(body.patient_name,240),isoDate(body.dpp),nullableText(body.companion,240),answers(body.answers,version)];
+    // Legacy clients retain their original contract and cannot overwrite a
+    // versioned plan. The compatibility expression also supports pre-015 DBs.
+    if(version===null) {
+      if(rev===0) return {...q('insert into petita.birth_plans(id,patient_id,ubs_code,patient_name,dpp,companion,answers_json) values($1::uuid,petita_private.actor_id(),petita_private.actor_ubs(),$2,$3::date,$4,$5::jsonb) on conflict(id) do nothing returning id,revision,updated_at',params),requireRow:true,actorLock:true};
+      return {...q("update petita.birth_plans set patient_name=$2,dpp=$3::date,companion=$4,answers_json=$5::jsonb,ubs_code=petita_private.actor_ubs(),revision=revision+1 where id=$1::uuid and revision=$6 and (to_jsonb(birth_plans)->>'questionnaire_version') is null returning id,revision,updated_at",[...params,rev]),requireRow:true,actorLock:true};
+    }
+    if(rev===0) return {...q('insert into petita.birth_plans(id,patient_id,ubs_code,patient_name,dpp,companion,answers_json,questionnaire_version) values($1::uuid,petita_private.actor_id(),petita_private.actor_ubs(),$2,$3::date,$4,$5::jsonb,$6::integer) on conflict(id) do nothing returning id,revision,updated_at',[...params,version]),requireRow:true,actorLock:true};
+    return {...q('update petita.birth_plans set patient_name=$2,dpp=$3::date,companion=$4,answers_json=$5::jsonb,ubs_code=petita_private.actor_ubs(),revision=revision+1 where id=$1::uuid and revision=$7 and questionnaire_version IS NOT DISTINCT FROM $6::integer returning id,revision,updated_at',[...params,version,rev]),requireRow:true,actorLock:true};
   }
   if (method === 'GET' && path === '/api/knowledge') { noBody(body); return q('select id,category,question,keywords,answer,risk_level from petita.knowledge_base order by created_at desc limit 200',[],true); }
   if (method === 'GET' && path === '/api/knowledge/categories') { noBody(body); return q('select name from petita.knowledge_categories order by name',[],true); }
