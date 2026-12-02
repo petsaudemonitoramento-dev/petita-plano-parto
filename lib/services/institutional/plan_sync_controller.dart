@@ -312,7 +312,7 @@ class PlanSyncController extends ChangeNotifier {
           plan['answers_json'] is! Map ||
           plan['revision'] is! int ||
           (plan['revision'] as int) < 1) throw const NeonApiException(404);
-      if (utf8.encode(jsonEncode(plan['answers_json'])).length > 12000)
+      if (utf8.encode(jsonEncode(plan['answers_json'])).length > (plan['questionnaire_version'] == null ? 12000 : 64000))
         throw const NeonApiException(502);
       final version = plan['questionnaire_version'];
       QuestionnaireSnapshot? snapshot;
