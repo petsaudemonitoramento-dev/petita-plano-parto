@@ -171,7 +171,7 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
             actions: [
               TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
               FilledButton(
-                onPressed: canSave ? () => Navigator.pop(ctx, isDate ? [date!] : [
+                onPressed: canSave ? () => Navigator.pop(ctx, isDate ? [typed] : [
                   ...selected,
                   if (typed.isNotEmpty) ...(typed == initialText.trim() ? custom : [typed]),
                 ]) : null,
@@ -185,7 +185,13 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
       // Preserve consultation notes being edited before refreshing the summary.
       if (!await confirmLocalChange(context, () => _storage.saveConsultationNotes(_consultationNotesController.text))) return;
       if (!mounted) return;
-      if (!await confirmLocalChange(context, () async { await _storage.savePlanAnswer(question.id, result); })) return;
+      if (!await confirmLocalChange(context, () async {
+        if (isDate) {
+          await _storage.savePlanDueDate(result.single, fromDum: !knownDpp);
+        } else {
+          await _storage.savePlanAnswer(question.id, result);
+        }
+      })) return;
       if (!mounted) return;
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Resposta atualizada no plano.')));
@@ -319,6 +325,11 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
               const Text('Resumo das preferências registradas pela gestante durante a conversa com a Petita.'),
               const SizedBox(height: 8),
               Text(resumoDados, style: const TextStyle(fontWeight: FontWeight.w700)),
+              if (answerMap['dpp'] != null && GestationalAgeService.estimate(answerMap['dpp']!) == null) ...[
+                const SizedBox(height: 8),
+                const Text('Confira a data provável do parto salva. Não foi possível estimar a idade gestacional com essa data. Se você informou a última menstruação (DUM), recalcule a DPP antes de compartilhar o plano.'),
+                TextButton.icon(onPressed: _editingAnswer ? null : () => _editAnswer(_questions.firstWhere((q) => q.id == 'dpp')), icon: const Icon(Icons.calendar_month_outlined), label: const Text('Conferir DPP')),
+              ],
               const SizedBox(height: 8),
               const Text('As informações principais são mantidas offline no aparelho para não prejudicar a gestante sem internet.'),
               const SizedBox(height: 8),
