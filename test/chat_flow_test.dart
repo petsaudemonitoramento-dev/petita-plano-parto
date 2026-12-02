@@ -4,6 +4,7 @@ import 'package:plano_parto_pet_saude/screens/chat/chat_screen.dart';
 import 'package:plano_parto_pet_saude/services/birth_plan_flow_service.dart';
 import 'package:plano_parto_pet_saude/services/storage_service.dart';
 import 'package:plano_parto_pet_saude/models/treatment_preferences.dart';
+import 'package:plano_parto_pet_saude/models/birth_plan_answer.dart';
 
 import 'support/offline_helpers.dart';
 
@@ -338,6 +339,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Resumo de teste'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('previous restores saved choices and next preserves subsequent answers', (tester) async {
+    final questions = await BirthPlanFlowService().loadQuestions();
+    final stored = syntheticAnswers(questions.take(9).toList());
+    stored[8] = BirthPlanAnswer(questionId: questions[8].id, values: [questions[8].options.first]);
+    await StorageService().saveAnswers(stored);
+    await openChat(tester);
+    expect(find.text('Etapa 10 de 31'), findsOneWidget);
+    final previous = find.byKey(const Key('petita_previous_question'));
+    await tester.ensureVisible(previous);
+    await tester.tap(previous);
+    await advanceChat(tester);
+    expect(find.text('Etapa 9 de 31'), findsOneWidget);
+    final next = find.byKey(const Key('petita_next_question'));
+    await tester.ensureVisible(next);
+    await tester.tap(next);
+    await advanceChat(tester);
+    expect(find.text('Etapa 10 de 31'), findsOneWidget);
+    expect(await StorageService().loadAnswers(), hasLength(9));
+    await tester.ensureVisible(previous);
+    await tester.tap(previous);
+    await advanceChat(tester);
+    await tapChoice(tester, questions[8].options[1]);
+    final saved = await StorageService().loadAnswers();
+    expect(saved, hasLength(9));
+    expect(saved.singleWhere((a) => a.questionId == questions[8].id).values, [questions[8].options[1]]);
+    expect(saved.singleWhere((a) => a.questionId == questions[7].id).values, stored[7].values);
+    expect(find.text('Etapa 10 de 31'), findsOneWidget);
+  });
+
+  test('editing DPP recalculates age without altering other saved answers', () async {
+    final questions = await BirthPlanFlowService().loadQuestions();
+    final store = StorageService();
+    final originals = syntheticAnswers(questions);
+    await store.saveAnswers(originals);
+    final due = testDpp();
+    await store.savePlanAnswer('dpp', [due]);
+    final updated = await store.loadAnswers();
+    expect(updated, hasLength(31));
+    expect(updated.singleWhere((a) => a.questionId == 'dpp').values, [due]);
+    expect(updated.singleWhere((a) => a.questionId == 'semanas_gestacao').values.first, contains('estimativa em'));
+    expect(updated.singleWhere((a) => a.questionId == 'observacoes_finais').values, originals.last.values);
+    await expectLater(store.savePlanAnswer('dpp', ['31/02/2026']), throwsArgumentError);
+    expect((await store.loadAnswers()).singleWhere((a) => a.questionId == 'dpp').values, [due]);
   });
 
   testWidgets('finished saved plan asks to view it instead of silently restarting',
