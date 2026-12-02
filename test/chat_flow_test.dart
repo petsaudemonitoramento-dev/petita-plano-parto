@@ -309,6 +309,37 @@ void main() {
     expect(await StorageService().loadTreatmentPreferences(), isNull);
   });
 
+  testWidgets('observations and completion scenes have a single appearance and save before completion', (tester) async {
+    final questions = await BirthPlanFlowService().loadQuestions();
+    await StorageService().saveAnswers(syntheticAnswers(questions.take(30).toList()));
+    setViewport(tester, const Size(800, 1200));
+    await tester.pumpWidget(MaterialApp(home: const ChatScreen(),
+      routes: {'/summary': (_) => const Scaffold(body: Text('Resumo de teste'))}));
+    await tester.pumpAndSettle();
+    await tapChoice(tester, 'Montar meu plano');
+    await tester.tap(find.text('Continuar meu plano'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const Key('petita_observations_scene')), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(await StorageService().loadAnswers(), hasLength(30));
+    await tester.tap(find.text('Escrever minhas observações'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('petita_observations_scene')), findsNothing);
+    await tester.enterText(find.byType(TextField).first, 'Observação sintética');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byKey(const Key('petita_completion_scene')), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect((await StorageService().loadAnswers()).last.values, ['Observação sintética']);
+    await tester.tap(find.text('Ver meu plano'));
+    await tester.pumpAndSettle();
+    expect(find.text('Resumo de teste'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('finished saved plan asks to view it instead of silently restarting',
       (tester) async {
     final questions = await BirthPlanFlowService().loadQuestions();
