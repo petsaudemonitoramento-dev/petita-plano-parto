@@ -308,10 +308,12 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
   Widget build(BuildContext context) {
     if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     final answerMap = {for (final a in _answers) a.questionId: a.values.join(', ')};
+    final savedDpp = answerMap['dpp'];
+    final dppNeedsReview = savedDpp != null && GestationalAgeService.estimate(savedDpp) == null;
     final resumoDados = [
       answerMap['nome_gestante'] ?? 'Nome não informado',
       answerMap['ubs_referencia'] ?? 'UBS não informada',
-      "DPP ${answerMap['dpp'] ?? 'não informada'}",
+      'DPP ${savedDpp ?? 'não informada'}${dppNeedsReview ? ' (conferir)' : ''}',
     ].join(' • ');
     return Scaffold(
       appBar: AppBar(title: const Text('Meu Plano de Parto')),
@@ -325,7 +327,7 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
               const Text('Resumo das preferências registradas pela gestante durante a conversa com a Petita.'),
               const SizedBox(height: 8),
               Text(resumoDados, style: const TextStyle(fontWeight: FontWeight.w700)),
-              if (answerMap['dpp'] != null && GestationalAgeService.estimate(answerMap['dpp']!) == null) ...[
+              if (dppNeedsReview) ...[
                 const SizedBox(height: 8),
                 const Text('Confira a data provável do parto salva. Não foi possível estimar a idade gestacional com essa data. Se você informou a última menstruação (DUM), recalcule a DPP antes de compartilhar o plano.'),
                 TextButton.icon(onPressed: _editingAnswer ? null : () => _editAnswer(_questions.firstWhere((q) => q.id == 'dpp')), icon: const Icon(Icons.calendar_month_outlined), label: const Text('Conferir DPP')),
@@ -368,9 +370,11 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
             ..._questions.where((q) => answerMap.containsKey(q.id)).map((q) => SectionCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(q.section, style: const TextStyle(color: AppColors.primaryPink, fontSize: 18, fontWeight: FontWeight.w900)),
               const SizedBox(height: 5),
-              Text(q.question, style: const TextStyle(fontWeight: FontWeight.w700)),
+              Text(q.id == 'dpp' ? 'Data provável do parto (DPP)' : q.id == 'semanas_gestacao' ? 'Idade gestacional' : q.question, style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
-              Text(answerMap[q.id] ?? 'Não informado', style: const TextStyle(color: AppColors.textPrimary)),
+              Text(answerMap[q.id] ?? 'Não informado', key: ValueKey('saved_answer_${q.id}'), style: const TextStyle(color: AppColors.textPrimary)),
+              if (q.id == 'dpp' && dppNeedsReview)
+                const Padding(padding: EdgeInsets.only(top: 6), child: Text('Data a conferir. Se esta foi a DUM, use Editar resposta e escolha calcular pela última menstruação.')),
               TextButton.icon(key: ValueKey('edit_answer_${q.id}'), onPressed: _editingAnswer ? null : () => _editAnswer(q), icon: const Icon(Icons.edit_outlined, size: 18), label: Text(q.id == 'semanas_gestacao' && (answerMap[q.id]?.contains('(estimativa em ') ?? false) ? 'Alterar DPP para recalcular' : 'Editar resposta')),
             ]))),
 
