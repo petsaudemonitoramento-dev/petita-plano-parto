@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plano_parto_pet_saude/screens/chat/chat_screen.dart';
+import 'package:plano_parto_pet_saude/screens/birth_plan/birth_plan_summary_screen.dart';
 import 'package:plano_parto_pet_saude/services/birth_plan_flow_service.dart';
 import 'package:plano_parto_pet_saude/services/storage_service.dart';
 import 'package:plano_parto_pet_saude/models/treatment_preferences.dart';
@@ -368,6 +369,32 @@ void main() {
     expect(saved.singleWhere((a) => a.questionId == questions[8].id).values, [questions[8].options[1]]);
     expect(saved.singleWhere((a) => a.questionId == questions[7].id).values, stored[7].values);
     expect(find.text('Etapa 10 de 31'), findsOneWidget);
+  });
+
+  testWidgets('summary permits editing a saved choice while preserving later answers', (tester) async {
+    final questions = await BirthPlanFlowService().loadQuestions();
+    final originals = syntheticAnswers(questions);
+    final q = questions[8];
+    originals[8] = BirthPlanAnswer(questionId: q.id, values: [q.options.first]);
+    await StorageService().saveAnswers(originals);
+    setViewport(tester, const Size(800, 1200));
+    await tester.pumpWidget(const MaterialApp(home: BirthPlanSummaryScreen()));
+    await tester.pumpAndSettle();
+    final edit = find.byKey(ValueKey('edit_answer_${q.id}'));
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    final choice = find.widgetWithText(CheckboxListTile, q.options[1]);
+    await tester.ensureVisible(choice);
+    await tester.tap(choice);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Salvar minha escolha'));
+    await tester.pumpAndSettle();
+    final saved = await StorageService().loadAnswers();
+    expect(saved, hasLength(31));
+    expect(saved.singleWhere((a) => a.questionId == q.id).values, [q.options[1]]);
+    expect(saved.singleWhere((a) => a.questionId == questions.last.id).values, originals.last.values);
+    expect(tester.takeException(), isNull);
   });
 
   test('editing DPP recalculates age without altering other saved answers', () async {
