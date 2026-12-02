@@ -4,6 +4,19 @@ import re
 import sys
 platform=sys.argv[1]
 if platform=='android':
+    # Kotlin plugin dependencies (including its BOM) are published on Maven
+    # Central. Resolve there before the plugin portal's redirects.
+    settings=Path('android/settings.gradle.kts')
+    settings_text=settings.read_text()
+    repo_pattern=r'(pluginManagement\s*\{[\s\S]*?repositories\s*\{)([\s\S]*?)(\})'
+    def central_first(match):
+        body=match.group(2)
+        assert len(re.findall(r'mavenCentral\(\)',body))==1, 'Unexpected plugin repositories'
+        body=re.sub(r'(?m)^[ \t]*mavenCentral\(\)[ \t]*\n','',body)
+        return match.group(1)+'\n        mavenCentral()'+body+match.group(3)
+    settings_text,n=re.subn(repo_pattern,central_first,settings_text,count=1)
+    assert n==1,'Unexpected Gradle pluginManagement'
+    settings.write_text(settings_text)
     manifest=Path('android/app/src/main/AndroidManifest.xml')
     content=manifest.read_text()
     content=content.replace('<application','<uses-permission android:name="android.permission.INTERNET"/>\n    <application',1)
