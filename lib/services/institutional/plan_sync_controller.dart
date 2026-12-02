@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
 import '../../models/birth_plan_answer.dart';
+import '../../models/questionnaire_snapshot.dart';
 import '../storage_service.dart';
 import '../neon_api_client.dart';
 import '../birth_plan_flow_service.dart';
@@ -148,6 +149,8 @@ class PlanSyncController extends ChangeNotifier {
     try {
       final owner = await vault.read('petita.local-plan.owner');
       if (owner != null && owner != subject) throw PlanConflict();
+      final snapshot = await storage.loadQuestionnaireSnapshot();
+      final currentPayload = _payload(local, snapshot?.version);
       final cached = await _state(subject);
       // Keep a durable queue even if the consent endpoint itself is offline,
       // only after this account explicitly granted the current terms earlier.
@@ -155,9 +158,9 @@ class PlanSyncController extends ChangeNotifier {
           cached['consentVersion'] == termsVersion &&
           cached['withdrawOperation'] == null &&
           cached['pending'] == null &&
-          jsonEncode(cached['lastPayload']) != jsonEncode(_payload(local))) {
+          jsonEncode(cached['lastPayload']) != jsonEncode(currentPayload)) {
         await vault.write('petita.local-plan.owner', subject);
-        cached['pending'] = _payload(local);
+        cached['pending'] = currentPayload;
         await _save(subject, cached);
         pending = true;
         notifyListeners();
@@ -168,7 +171,7 @@ class PlanSyncController extends ChangeNotifier {
         throw const NeonApiException(403);
       if (state['pending'] != null) await _sendPending(subject, state);
       _unchanged(subject);
-      final payload = _payload(local);
+      final payload = currentPayload;
       if (jsonEncode(state['lastPayload']) == jsonEncode(payload)) return;
       state['pending'] = payload;
       await vault.write('petita.local-plan.owner', subject);
@@ -180,11 +183,12 @@ class PlanSyncController extends ChangeNotifier {
     }
   }
 
-  Map<String, dynamic> _payload(List<BirthPlanAnswer> local) {
+  Map<String, dynamic> _payload(List<BirthPlanAnswer> local, int? questionnaireVersion) {
     final map = {for (final answer in local) answer.questionId: answer.values};
     final dpp = map['dpp']?.firstOrNull?.split('/');
     return <String, dynamic>{
       'answers': map,
+      if (questionnaireVersion != null) 'questionnaire_version': questionnaireVersion,
       'patient_name': map['nome_gestante']?.firstOrNull?.trim(),
       'dpp': dpp?.length == 3
           ? '${dpp![2]}-${dpp[1].padLeft(2, '0')}-${dpp[0].padLeft(2, '0')}'
@@ -245,14 +249,18 @@ class PlanSyncController extends ChangeNotifier {
     _unchanged(subject);
     List<Map<String, dynamic>> rows;
     try {
-      rows = await api.syncPlan(
-          id: state['planId'] as String,
-          expectedRevision: state['revision'] as int,
-          patientName: data['patient_name'] as String?,
-          dppIso: data['dpp'] as String?,
-          companion: data['companion'] as String?,
-          answers: (data['answers'] as Map)
-              .map((k, v) => MapEntry('$k', List<String>.from(v as List))));
+      final answers = (data['answers'] as Map)
+          .map((k, v) => MapEntry('$k', List<String>.from(v as List)));
+      final version = data['questionnaire_version'] as int?;
+      rows = version == null
+          ? await api.syncPlan(
+              id: state['planId'] as String, expectedRevision: state['revision'] as int,
+              patientName: data['patient_name'] as String?, dppIso: data['dpp'] as String?,
+              companion: data['companion'] as String?, answers: answers)
+          : await api.syncVersionedPlan(
+              id: state['planId'] as String, expectedRevision: state['revision'] as int,
+              patientName: data['patient_name'] as String?, dppIso: data['dpp'] as String?,
+              companion: data['companion'] as String?, answers: answers, questionnaireVersion: version);
     } on NeonApiException catch (e) {
       if (e.status != 409) rethrow;
       // A lost response may have committed. Read own records and acknowledge only
@@ -281,7 +289,8 @@ class PlanSyncController extends ChangeNotifier {
   bool _same(Map<String, dynamic> remote, Map<String, dynamic> local) {
     final a = Map<String, dynamic>.from(remote['answers_json'] as Map? ?? {});
     final b = Map<String, dynamic>.from(local['answers'] as Map);
-    return a.length == b.length &&
+    return remote['questionnaire_version'] == local['questionnaire_version'] &&
+        a.length == b.length &&
         b.entries.every((e) => jsonEncode(a[e.key]) == jsonEncode(e.value)) &&
         remote['patient_name'] == local['patient_name'] &&
         remote['companion'] == local['companion'] &&
@@ -305,10 +314,17 @@ class PlanSyncController extends ChangeNotifier {
           (plan['revision'] as int) < 1) throw const NeonApiException(404);
       if (utf8.encode(jsonEncode(plan['answers_json'])).length > 12000)
         throw const NeonApiException(502);
-      final allowed = (await BirthPlanFlowService().loadQuestions())
-          .map((q) => q.id)
-          .toSet();
-      if ((plan['answers_json'] as Map).length > 31 ||
+      final version = plan['questionnaire_version'];
+      QuestionnaireSnapshot? snapshot;
+      if (version != null) {
+        if (version is! int || version < 1) throw const NeonApiException(502);
+        final definitions = await api.getQuestionnaire(version: version);
+        snapshot = QuestionnaireSnapshot.fromJson(definitions.single);
+        if (snapshot.version != version) throw const NeonApiException(502);
+      }
+      final questions = snapshot?.questions ?? await BirthPlanFlowService().bundledQuestions();
+      final allowed = questions.map((q) => q.id).toSet();
+      if ((plan['answers_json'] as Map).length > allowed.length ||
           !(plan['answers_json'] as Map).keys.every(allowed.contains))
         throw const NeonApiException(502);
       final values = (plan['answers_json'] as Map).entries.map((e) {
@@ -321,12 +337,12 @@ class PlanSyncController extends ChangeNotifier {
       }).toList();
       final owner = await vault.read('petita.local-plan.owner');
       if (owner != null && owner != subject) throw PlanConflict();
-      await vault.write(
-          'petita.local-plan.backup:$subject',
-          jsonEncode(
-              (await storage.loadAnswers()).map((a) => a.toJson()).toList()));
+      final backupAnswers = (await storage.loadAnswers()).map((a) => a.toJson()).toList();
+      final backupSnapshot = await storage.loadQuestionnaireSnapshot();
+      await vault.write('petita.local-plan.backup:$subject', jsonEncode(
+        backupSnapshot == null ? backupAnswers : {'answers': backupAnswers, 'questionnaire': backupSnapshot.toJson()}));
       _unchanged(subject);
-      await storage.saveAnswers(values);
+      await storage.saveRestoredPlan(values, snapshot);
       await vault.write('petita.local-plan.owner', subject);
       await _save(subject, {'planId': planId, 'revision': plan['revision']});
     } finally {
