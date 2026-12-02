@@ -397,6 +397,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('final summary shows calculated DPP and gestational age, not raw DUM', (tester) async {
+    final now = DateTime.now();
+    final dum = DateTime.utc(now.year, now.month, now.day).subtract(const Duration(days: 100));
+    String br(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+    final expected = br(dum.add(const Duration(days: 280)));
+    await StorageService().savePlanDueDate(br(dum), fromDum: true);
+    setViewport(tester, const Size(393, 852));
+    await tester.pumpWidget(const MaterialApp(home: BirthPlanSummaryScreen()));
+    await tester.pumpAndSettle();
+    expect(find.text('Data provável do parto (DPP)'), findsOneWidget);
+    final due = tester.widget<Text>(find.byKey(const ValueKey('saved_answer_dpp')));
+    expect(due.data, expected);
+    final age = tester.widget<Text>(find.byKey(const ValueKey('saved_answer_semanas_gestacao')));
+    expect(age.data, contains('14 semanas e 2 dias'));
+    expect(find.text(br(dum)), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   test('editing DPP recalculates age without altering other saved answers', () async {
     final questions = await BirthPlanFlowService().loadQuestions();
     final store = StorageService();
