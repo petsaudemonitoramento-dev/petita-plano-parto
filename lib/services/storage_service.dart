@@ -92,6 +92,15 @@ class StorageService {
     await _putString(prefs, _answersKey, jsonEncode(answers.map((a) => a.toJson()).toList()));
   });
 
+  /// Date input has an explicit meaning. A DUM is never persisted as a DPP.
+  Future<List<BirthPlanAnswer>> savePlanDueDate(String input, {required bool fromDum}) async {
+    final due = fromDum
+        ? GestationalAgeService.dppFromDum(input)
+        : GestationalAgeService.normalizeDpp(input);
+    if (due == null) throw ArgumentError('Data inválida');
+    return savePlanAnswer('dpp', [due]);
+  }
+
   /// Update a single canonical answer against the latest local snapshot.
   /// DPP and its derived gestational age are saved together in one record.
   Future<List<BirthPlanAnswer>> savePlanAnswer(String questionId, List<String> values) async {
