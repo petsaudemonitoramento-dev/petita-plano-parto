@@ -2,6 +2,7 @@ import 'institutional/protected_patient_store.dart';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/birth_plan_answer.dart';
+import 'gestational_age_service.dart';
 import '../models/consent_record.dart';
 import '../models/knowledge_document.dart';
 import '../models/ubs_question.dart';
@@ -90,6 +91,41 @@ class StorageService {
     final prefs = await SharedPreferences.getInstance();
     await _putString(prefs, _answersKey, jsonEncode(answers.map((a) => a.toJson()).toList()));
   });
+
+  /// Update a single canonical answer against the latest local snapshot.
+  /// DPP and its derived gestational age are saved together in one record.
+  Future<List<BirthPlanAnswer>> savePlanAnswer(String questionId, List<String> values) async {
+    final cleaned = values.map((v) => v.trim()).where((v) => v.isNotEmpty).toList();
+    if (cleaned.isEmpty) throw ArgumentError('Resposta vazia');
+    if (questionId == 'dpp') {
+      final normalized = cleaned.length == 1 ? GestationalAgeService.normalizeDpp(cleaned.first) : null;
+      if (normalized == null) throw ArgumentError('DPP inválida');
+      cleaned[0] = normalized;
+    }
+    late List<BirthPlanAnswer> updated;
+    await _serialize(() async {
+      updated = await loadAnswers();
+      updated.removeWhere((a) => a.questionId == questionId);
+      updated.add(BirthPlanAnswer(questionId: questionId, values: cleaned));
+      final resolved = {questionId};
+      if (questionId == 'dpp') {
+        updated.removeWhere((a) => a.questionId == 'semanas_gestacao');
+        final estimate = GestationalAgeService.estimate(cleaned.first);
+        if (estimate != null) {
+          updated.add(BirthPlanAnswer(questionId: 'semanas_gestacao', values: [estimate]));
+          resolved.add('semanas_gestacao');
+        }
+      }
+      final prefs = await SharedPreferences.getInstance();
+      await _putString(prefs, _answersKey, jsonEncode(updated.map((a) => a.toJson()).toList()));
+      final pending = await loadConsultationPending();
+      if (pending.any(resolved.contains)) {
+        pending.removeAll(resolved);
+        await _putList(prefs, _deferredConsultationKey, pending.toList());
+      }
+    });
+    return updated;
+  }
 
   Future<List<BirthPlanAnswer>> loadAnswers() async {
     final prefs = await SharedPreferences.getInstance();
