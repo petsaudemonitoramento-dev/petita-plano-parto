@@ -15,7 +15,6 @@ import '../../models/chat_message.dart';
 import '../../models/treatment_preferences.dart';
 import '../../services/birth_plan_flow_service.dart';
 import '../../services/gestational_age_service.dart';
-import '../../services/birth_plan_explanations.dart';
 import '../../services/chatbot_service.dart';
 import '../../services/faq_search_service.dart';
 import '../../services/storage_service.dart';
@@ -407,6 +406,8 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (!mounted) return;
     _answers = answers;
+    if (!await confirmLocalChange(context, () async { _questions = await BirthPlanFlowService().beginPlan(); })) return;
+    if (!mounted) return;
     await _loadTreatment();
     if (!mounted) return;
     final answeredIds = _answers.map((answer) => answer.questionId).toSet();
@@ -470,7 +471,7 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     final options = q.multiple ? [...q.options, 'Concluir seleção'] : [...q.options];
     if (q.options.isNotEmpty) options.add('Escrever minha resposta');
-    if (BirthPlanExplanations.forQuestion(q.id) != null) {
+    if (BirthPlanFlowService.explanationFor(q) != null) {
       options.add('Quero entender melhor');
     }
     final intro = _introForQuestion(q);
@@ -873,7 +874,7 @@ class _ChatScreenState extends State<ChatScreen> {
       return;
     }
     if (option == 'Quero entender melhor' && _currentQuestion >= 0) {
-      final explanation = BirthPlanExplanations.forQuestion(_questions[_currentQuestion].id);
+      final explanation = BirthPlanFlowService.explanationFor(_questions[_currentQuestion]);
       if (explanation != null) {
         setState(() {
           _messages.add(const ChatMessage(text: 'Quero entender melhor', isUser: true));
@@ -943,7 +944,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 text: 'Selecione pelo menos uma opção ou toque em “Escrever minha resposta”.',
                 isUser: false,
                 options: [..._questions[_currentQuestion].options, 'Concluir seleção', 'Escrever minha resposta',
-                  if (BirthPlanExplanations.forQuestion(_questions[_currentQuestion].id) != null)
+                  if (BirthPlanFlowService.explanationFor(_questions[_currentQuestion]) != null)
                     'Quero entender melhor'],
               ));
           });
@@ -1164,7 +1165,7 @@ class _ChatScreenState extends State<ChatScreen> {
         else _displayWording(q.question),
         if (q.options.isNotEmpty) 'Alternativas: ${q.options.map(_displayWording).join('. ')}.',
         if (_showCardExplanation)
-          BirthPlanExplanations.forQuestion(q.id) ?? '',
+          BirthPlanFlowService.explanationFor(q) ?? '',
       ].join(' ');
       setState(() => _readingVoice = true);
       await _tts.speak(text);
@@ -1407,10 +1408,10 @@ class _ChatScreenState extends State<ChatScreen> {
           }, child: const Text('Corrigir a data informada', textAlign: TextAlign.center)),
           TextButton(onPressed: () => _changeDateMode(true), child: const Text('Usar DPP do pré-natal', textAlign: TextAlign.center)),
         ],
-        if (_showCardExplanation) const Padding(
-          padding: EdgeInsets.symmetric(vertical: 10),
-          child: Text('A DUM é o primeiro dia da última menstruação. Somamos 280 dias para estimar a DPP. Ciclos irregulares ou uma DUM incerta podem alterar a estimativa. Use a DPP definida pelo pré-natal quando disponível.')),
-        _buildQuestionSupport(voiceLabel: due == null ? 'Ouvir pergunta' : 'Ouvir previsão', hasExplanation: true),
+        if (_showCardExplanation) Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Text(q.explanation ?? 'A DUM é o primeiro dia da última menstruação. Somamos 280 dias para estimar a DPP. Ciclos irregulares ou uma DUM incerta podem alterar a estimativa. Use a DPP definida pelo pré-natal quando disponível.')),
+        _buildQuestionSupport(voiceLabel: due == null ? 'Ouvir pergunta' : 'Ouvir previsão', hasExplanation: q.explanation == null || q.explanation!.trim().isNotEmpty),
         _questionNavigation(),
       ]),
     );
@@ -1489,7 +1490,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (q.multiple) 'Concluir seleção',
       if (q.options.isNotEmpty) 'Escrever minha resposta',
     ];
-    final explanation = BirthPlanExplanations.forQuestion(q.id);
+    final explanation = BirthPlanFlowService.explanationFor(q);
     if (q.id == 'dpp') return _buildDateCard(q);
     final compact = MediaQuery.sizeOf(context).width < 360;
     final isSectionStart = _currentQuestion == 0 || _questions[_currentQuestion - 1].section != q.section;
