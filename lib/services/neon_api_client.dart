@@ -161,8 +161,13 @@ class NeonApiClient {
       _request('POST', '/api/admin/questionnaire/draft', body: {'base_version': baseVersion, 'questions': questions});
   Future<List<Map<String, dynamic>>> publishQuestionnaire(int draftVersion, int baseVersion) =>
       _request('POST', '/api/admin/questionnaire/publish', body: {'draft_version': draftVersion, 'base_version': baseVersion, 'reviewed': true});
-  Future<List<Map<String, dynamic>>> listPlans() =>
-      _request('GET', '/api/plans');
+  Future<List<Map<String, dynamic>>> listPlans() async {
+    try { return await _request('GET', '/api/plans/versioned'); }
+    on NeonApiException catch (e) {
+      if (e.status != 404) rethrow;
+      return _request('GET', '/api/plans');
+    }
+  }
   Future<List<Map<String, dynamic>>> syncPlan({
     required String id,
     required int expectedRevision,
