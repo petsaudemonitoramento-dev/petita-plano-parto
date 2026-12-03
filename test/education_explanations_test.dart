@@ -6,7 +6,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('cada pergunta canônica possui quatro partes de explicação acessível', () async {
-    final questions = await BirthPlanFlowService().loadQuestions();
+    final questions = await BirthPlanFlowService().bundledQuestions();
     expect(questions, hasLength(31));
     for (final question in questions) {
       final explanation = BirthPlanExplanations.forQuestion(question.id);
