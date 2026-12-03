@@ -274,6 +274,10 @@ class _ChatScreenState extends State<ChatScreen> {
       _inputFocusNode.unfocus();
     }
     if (text.isEmpty) return;
+    if (_currentQuestion >= 0 && _questions[_currentQuestion].id == 'observacoes_finais' && text.length > 1500) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Use até 1.500 caracteres nas observações finais. Seu texto foi mantido para edição.')));
+      return;
+    }
     _controller.clear();
 
     if (_awaitingPronouns) {
