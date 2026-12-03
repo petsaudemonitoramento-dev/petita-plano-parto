@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/birth_plan_question.dart';
 import '../models/questionnaire_snapshot.dart';
 import 'birth_plan_explanations.dart';
+import 'initial_questionnaire.dart';
 import 'neon_api_client.dart';
 import 'storage_service.dart';
 
@@ -54,7 +55,8 @@ class BirthPlanFlowService {
         if (cached != null) snapshot = QuestionnaireSnapshot.fromJson(Map<String, dynamic>.from(jsonDecode(cached) as Map));
       } catch (_) { /* invalid cache is not applied */ }
     }
-    if (snapshot == null) return bundledQuestions();
+    if (snapshot == null && api == null) return bundledQuestions();
+    snapshot ??= QuestionnaireSnapshot.fromJson(Map<String, dynamic>.from(jsonDecode(initialQuestionnaireJson) as Map));
     await storage.pinNewQuestionnaire(snapshot);
     return snapshot.questions;
   }
