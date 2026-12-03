@@ -705,9 +705,17 @@ class PdfService {
     if (fotos != null) items.add('Fotografias: $fotos');
     if (questions != null) {
       items.clear();
-      for (final q in questions.where((q) => q.section == 'Observações finais' || q.section == 'Preferências adicionais')) {
+      final observationQuestions = [
+        ...questions.where((q) => q.id == 'observacoes_finais'),
+        ...questions.where((q) => q.id != 'observacoes_finais' &&
+          (q.section == 'Observações finais' || q.section == 'Preferências adicionais')),
+      ];
+      for (final q in observationQuestions) {
         final text = _selected(map, q.id);
         if (text != null) items.add(q.id == 'observacoes_finais' ? text : '${q.reportTitle ?? q.question}: $text');
+      }
+      if (items.length > 3) {
+        items.replaceRange(2, items.length, ['Demais respostas: ver registro completo.']);
       }
     }
     if (items.isEmpty) items.add('Nenhuma observação final registrada.');
@@ -856,6 +864,9 @@ class PdfService {
       } else {
         bullets.add(_sentence('${q.reportTitle ?? q.question}: ${values.join(', ')}'));
       }
+    }
+    if (bullets.length > 3) {
+      return [...bullets.take(3), 'Demais respostas: ver registro completo.'];
     }
     return _filled(bullets);
   }
