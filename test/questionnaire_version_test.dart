@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plano_parto_pet_saude/models/birth_plan_answer.dart';
 import 'package:plano_parto_pet_saude/models/questionnaire_snapshot.dart';
@@ -44,6 +47,44 @@ void main() {
     expect(await storage.loadQuestionnaireSnapshot(), isNull);
   });
 
+  test('versioned visual PDF retains the established first-page template', () async {
+    final snapshot = await instrument(2);
+    final answers = [
+      BirthPlanAnswer(questionId: 'nome_gestante', values: ['Pessoa fictícia']),
+      BirthPlanAnswer(questionId: 'alivio_dor', values: ['Banho morno']),
+      BirthPlanAnswer(questionId: 'q_nova', values: ['Escolha fictícia completa']),
+    ];
+    final bytes = await PdfService().buildBirthPlanPdf(questions: snapshot.questions, answers: answers,
+      format: BirthPlanPdfFormat.resumoVisual, questionnaireVersion: 2);
+    final first = firstPageText(bytes);
+    for (final heading in ['Dados da gestante', 'Acompanhante e apoio', 'Trabalho de parto',
+      'Alívio da dor', 'Nascimento', 'Cuidados com o bebê', 'Em caso de cesárea', 'Observações finais',
+      'Profissional/Equipe']) {
+      expect(first, contains(heading));
+    }
+    expect(pdfText(bytes), contains('Escolha fictícia completa'));
+    expect(pdfText(bytes), contains('Registro completo das respostas'));
+    final directory = await Directory('build/test_artifacts/petita').create(recursive: true);
+    await File('${directory.path}/versionado_visual.pdf').writeAsBytes(bytes);
+  });
+
+  test('versioned declaration retains original header and signatures and paginates long answers', () async {
+    final snapshot = await instrument(2);
+    final short = await PdfService().buildBirthPlanPdf(questions: snapshot.questions,
+      answers: [BirthPlanAnswer(questionId: 'q_nova', values: ['Escolha fictícia'])], questionnaireVersion: 2);
+    final first = firstPageText(short);
+    expect(first, contains('Declaração de preferências da gestante'));
+    expect(first, contains('Assinatura da gestante'));
+    expect(first, contains('Assinatura do(a) profissional de saúde'));
+    final long = await PdfService().buildBirthPlanPdf(questions: snapshot.questions,
+      answers: [BirthPlanAnswer(questionId: 'q_nova', values: ['${List.filled(900, 'texto de preferência').join(' ')} MARCADORFINAL'])],
+      questionnaireVersion: 2);
+    expect(pdfText(long), contains('MARCADORFINAL'));
+    expect(pdfText(long), contains('Assinatura da gestante'));
+    final directory = await Directory('build/test_artifacts/petita').create(recursive: true);
+    await File('${directory.path}/versionado_declaracao.pdf').writeAsBytes(short);
+  });
+
   for (final format in BirthPlanPdfFormat.values) {
     test('$format prints new and historical definitions without losing answers', () async {
       final old = await instrument(2);
@@ -57,5 +98,17 @@ void main() {
       expect(pdfText(newPdf), contains('Título atualizado'));
       expect(pdfText(newPdf), contains('Questionário v3'));
     });
+  }
+}
+
+String firstPageText(Uint8List bytes) {
+  final directory = Directory.systemTemp.createTempSync('petita-layout-test-');
+  try {
+    final file = File('${directory.path}/report.pdf')..writeAsBytesSync(bytes);
+    final result = Process.runSync('pdftotext', ['-f', '1', '-l', '1', '-layout', file.path, '-'], stdoutEncoding: utf8);
+    expect(result.exitCode, 0);
+    return (result.stdout as String).replaceAll(RegExp(r'\s+'), ' ');
+  } finally {
+    directory.deleteSync(recursive: true);
   }
 }
