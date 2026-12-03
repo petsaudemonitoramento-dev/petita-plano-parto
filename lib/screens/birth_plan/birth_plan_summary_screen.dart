@@ -154,11 +154,11 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
                 TextField(
                   controller: freeText,
                   maxLines: isDate ? 1 : 3,
-                  maxLength: isDate ? 10 : 500,
+                  maxLength: isDate ? 10 : question.id == 'observacoes_finais' ? 1500 : 500,
                   keyboardType: isDate ? TextInputType.datetime : TextInputType.multiline,
                   onChanged: (_) => refresh(() { if (!question.multiple && !isDate && freeText.text.trim().isNotEmpty) selected.clear(); }),
                   decoration: InputDecoration(
-                    labelText: isDate ? (knownDpp ? 'DPP (DD/MM/AAAA)' : 'DUM (DD/MM/AAAA)') : 'Minha resposta escrita',
+                    labelText: isDate ? (knownDpp ? 'DPP (DD/MM/AAAA)' : 'DUM (DD/MM/AAAA)') : question.id == 'observacoes_finais' ? 'Minhas observações' : 'Minha resposta escrita',
                     hintText: isDate ? 'DD/MM/AAAA' : 'Escreva com suas próprias palavras',
                     errorText: isDate && typed.isNotEmpty && date == null ? 'Confira a data informada.' : null,
                   ),
