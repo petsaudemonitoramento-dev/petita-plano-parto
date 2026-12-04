@@ -165,7 +165,7 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: Icons.account_circle_outlined,
               title: 'Minha conta',
               subtitle: 'Entrar, criar conta ou editar meus dados',
-              onTap: () => Navigator.pushNamed(context, AppRoutes.institutional, arguments: 'login')),
+              onTap: () => Navigator.pushNamed(context, AppRoutes.patientAccount)),
             const SizedBox(height: 24),
             const Text('O que vamos fazer hoje?', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Color(0xFF422467))),
             const SizedBox(height: 12),
