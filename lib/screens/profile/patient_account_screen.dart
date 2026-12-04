@@ -3,6 +3,7 @@ import '../../config/app_routes.dart';
 import '../../models/user_profile.dart';
 import '../../services/birth_plan_flow_service.dart';
 import '../../services/storage_service.dart';
+import '../../services/institutional/runtime.dart';
 
 /// Scoped to patient accounts. The local view does not depend on a valid
 /// remote session, and never claims a successful backup from connectivity.
@@ -22,6 +23,7 @@ class _PatientAccountScreenState extends State<PatientAccountScreen> {
   UserProfile? _profile;
   int _answered = 0, _total = 0;
   bool _loading = true, _failed = false;
+  bool _linkedPlan = false;
 
   @override
   void initState() {
@@ -36,12 +38,20 @@ class _PatientAccountScreenState extends State<PatientAccountScreen> {
       final profile = await _storage.loadProfile();
       final questions = await BirthPlanFlowService().loadQuestions();
       final answers = await _storage.loadAnswers();
+      // A previously confirmed owner marker survives loss of the remote session.
+      // It proves a prior binding, not that the current version is synced.
+      var linked = false;
+      try {
+        final owner = await InstitutionalRuntime.instance?.sync.vault.read('petita.local-plan.owner');
+        linked = owner != null && owner.isNotEmpty;
+      } catch (_) { /* The local plan must still open if remote metadata fails. */ }
       final valid = questions.map((q) => q.id).toSet();
       final answered = answers.where((a) => valid.contains(a.questionId) &&
         a.values.any((v) => v.trim().isNotEmpty)).map((a) => a.questionId).toSet();
       if (!mounted) return;
       setState(() {
         _profile = profile;
+        _linkedPlan = linked;
         _total = questions.length;
         _answered = answered.length;
         _loading = false;
@@ -96,6 +106,11 @@ class _PatientAccountScreenState extends State<PatientAccountScreen> {
       const SizedBox(height: 4),
       Text(hasProfile ? 'Perfil salvo neste dispositivo' : 'Você pode usar a Petita sem conta',
         textAlign: TextAlign.center, style: const TextStyle(color: _muted, fontSize: 13)),
+      if (_linkedPlan) ...[
+        const SizedBox(height: 8),
+        const Text('Este plano já possui vínculo online', textAlign: TextAlign.center,
+          style: TextStyle(color: _purple, fontSize: 13, fontWeight: FontWeight.w600)),
+      ],
       const SizedBox(height: 20),
       Container(padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(color: const Color(0xFFF0E8F6), borderRadius: BorderRadius.circular(14)),
@@ -136,8 +151,13 @@ class _PatientAccountScreenState extends State<PatientAccountScreen> {
           _item(Icons.edit_outlined, 'Editar meus dados', 'Nome, e-mail e UBS', () => _open(AppRoutes.profile)),
           const Divider(height: 1, color: _line),
         ],
-        _item(Icons.cloud_outlined, 'Conta online', 'Entrar ou criar conta com e-mail e senha',
+        _item(Icons.cloud_outlined, 'Conta online', 'Entrar com e-mail e senha',
           () => _open(AppRoutes.institutional, arguments: 'manage')),
+        if (!_linkedPlan) ...[
+          const Divider(height: 1, color: _line),
+          _item(Icons.cloud_upload_outlined, 'Ativar conta online', 'Aproveite o cadastro local; requer internet',
+            () => _open(AppRoutes.institutional, arguments: 'signup')),
+        ],
         const Divider(height: 1, color: _line),
         _item(Icons.sync, 'Sincronização', 'Autorizar, salvar ou recuperar plano online',
           () => _open(AppRoutes.planSync)),
