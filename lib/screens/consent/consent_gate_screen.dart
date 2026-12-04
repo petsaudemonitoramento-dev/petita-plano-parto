@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../config/app_routes.dart';
 import '../../config/app_theme.dart';
 import '../../services/storage_service.dart';
+import '../../widgets/petita_appearance.dart';
 
 /// Impede acesso por links diretos e pelos botões da tela inicial antes do aceite.
 class ConsentRequiredScreen extends StatefulWidget {
@@ -123,7 +124,12 @@ class _ConsentGateScreenState extends State<ConsentGateScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                     children: [
-                      Center(child: Image.asset('assets/images/petita.png', height: 110)),
+                      Center(child: Image.asset(
+                        petitaAsset(PetitaAppearanceScope.paletteOf(context), PetitaPose.base, opening: true),
+                        key: const Key('petita_consent_mascot'),
+                        height: 110, fit: BoxFit.contain, gaplessPlayback: true,
+                        semanticLabel: 'Petita, personagem do aplicativo',
+                      )),
                       const SizedBox(height: 6),
                       const Text(
                         'Sua voz faz parte do seu plano de parto',

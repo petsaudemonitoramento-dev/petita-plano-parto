@@ -6,6 +6,8 @@ import 'package:plano_parto_pet_saude/models/birth_plan_answer.dart';
 import 'package:plano_parto_pet_saude/models/treatment_preferences.dart';
 import 'package:plano_parto_pet_saude/services/birth_plan_flow_service.dart';
 import 'package:plano_parto_pet_saude/services/pdf_service.dart';
+import 'package:plano_parto_pet_saude/services/storage_service.dart';
+import 'package:plano_parto_pet_saude/services/gestational_age_service.dart';
 
 import 'support/offline_helpers.dart';
 
@@ -67,6 +69,30 @@ void main() {
   setUp(resetOfflineState);
 
   for (final format in BirthPlanPdfFormat.values) {
+    test('$format prints calculated DPP, never the DUM as DPP', () async {
+      final store = StorageService();
+      final questions = await BirthPlanFlowService().loadQuestions();
+      final now = DateTime.now();
+      final dum = DateTime.utc(now.year, now.month, now.day).subtract(const Duration(days: 100));
+      String br(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}';
+      final input = br(dum);
+      final expected = br(dum.add(const Duration(days: 280)));
+      expect(GestationalAgeService.dppFromDum(input), expected);
+      await store.savePlanDueDate(input, fromDum: true);
+      final saved = await store.loadAnswers();
+      expect(saved.singleWhere((a) => a.questionId == 'dpp').values, [expected]);
+      final text = pdfText(await PdfService().buildBirthPlanPdf(questions: questions, answers: saved, format: format));
+      expect(text, contains(expected));
+      expect(text, isNot(contains(input)));
+      final direct = br(dum.add(const Duration(days: 270)));
+      await store.savePlanDueDate(direct, fromDum: false);
+      final revised = await store.loadAnswers();
+      expect(revised.singleWhere((a) => a.questionId == 'dpp').values, [direct]);
+      final revisedText = pdfText(await PdfService().buildBirthPlanPdf(questions: questions, answers: revised, format: format));
+      expect(revisedText, contains(direct));
+      expect(revisedText, isNot(contains(expected)));
+    });
+
     test('$format PDF preserves every one of the 31 recorded answers',
         () async {
       final questions = await BirthPlanFlowService().loadQuestions();
