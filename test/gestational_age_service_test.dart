@@ -32,6 +32,8 @@ void main() {
     expect(GestationalAgeService.parseDpp('18-11-2026'), isNull);
     expect(GestationalAgeService.estimate('18/11/2027', onDate: DateTime(2026, 10, 28)), isNull);
     expect(GestationalAgeService.estimate('01/01/2026', onDate: DateTime(2026, 10, 28)), isNull);
+    expect(GestationalAgeService.estimate('01/01/2006', onDate: DateTime(2026, 12, 1)), isNull);
+    expect(GestationalAgeService.estimate('01/06/2027', onDate: DateTime(2026, 12, 1)), isNotNull);
   });
 
   test('calcula atravessando virada de ano com dias corridos', () {
