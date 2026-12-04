@@ -53,7 +53,7 @@ class AccountHeaderMenu extends StatelessWidget {
           Navigator.pushNamed(context, AppRoutes.profile, arguments: connected ? <String,String>{'name': name, 'email': email} : <String,String>{});
         } else if (action == 'manage') {
           if (onManage != null) { onManage!(); return; }
-          Navigator.pushNamed(context, professional ? AppRoutes.professionalAccount : AppRoutes.institutional, arguments: connected ? 'manage' : 'login');
+          Navigator.pushNamed(context, professional ? AppRoutes.professionalAccount : AppRoutes.patientAccount, arguments: professional ? (connected ? 'manage' : 'login') : null);
         }
       },
       itemBuilder: (_) => [
@@ -71,7 +71,7 @@ class AccountHeaderMenu extends StatelessWidget {
           contentPadding: EdgeInsets.zero, leading: Icon(Icons.edit_outlined), title: Text('Editar perfil'))),
         PopupMenuItem(value: 'manage', child: ListTile(contentPadding: EdgeInsets.zero,
           leading: Icon(connected ? Icons.settings_outlined : Icons.login),
-          title: Text(connected ? (professional ? 'Configurações da conta' : 'Conta e UBS') : 'Entrar ou criar conta'))),
+          title: Text(professional ? (connected ? 'Configurações da conta' : 'Entrar ou criar conta') : 'Minha conta'))),
         if (connected && onRefresh != null) const PopupMenuItem(value: 'refresh', child: ListTile(
           contentPadding: EdgeInsets.zero, leading: Icon(Icons.refresh), title: Text('Atualizar situação'))),
         if (connected) const PopupMenuItem(value: 'logout', child: ListTile(
