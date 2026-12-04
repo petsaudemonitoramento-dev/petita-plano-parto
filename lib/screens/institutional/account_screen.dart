@@ -327,11 +327,20 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
       if (mounted) setState(() => _consentKnown = true);
       return;
     }
+    final owner = await runtime.sync.vault.read('petita.local-plan.owner');
+    final subject = runtime.auth.subject;
+    if (subject == null || (owner != null && owner != subject)) throw PlanConflict();
+    final localAnswers = await StorageService().loadAnswers();
+    if (owner == null && localAnswers.isNotEmpty) {
+      if (!await _confirm('Vincular este plano?', 'Confirme que o plano salvo neste aparelho pertence a você. Ele será vinculado à conta online atual, mediante sua autorização de sincronização.')) throw _ActionCancelled();
+      if (runtime.auth.subject != subject) throw PlanConflict();
+    }
     if (!runtime.sync.consentActive) {
       if (!_acceptedAll) throw const NeonApiException(400);
       await runtime.sync.grantConsent(_choices);
       if (mounted) setState(() => _choices.clear());
     }
+    if (runtime.auth.subject != subject) throw PlanConflict();
     final answers = await StorageService().loadAnswers();
     final hadPending = runtime.sync.pending;
     if (answers.isNotEmpty || hadPending) {
@@ -457,7 +466,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
   @override
   Widget build(BuildContext context) {
     final runtime = _runtime;
-    return Scaffold(
+    final screen = Scaffold(
         appBar: AppBar(title: Text(widget.professional ? (_manage ? 'Configurações da conta' : widget.adminEntry ? 'Acesso administrativo' : 'Acesso profissional') : widget.syncOnly ? 'Meu plano online' : 'Minha conta'), actions: [
           if (runtime?.auth.signedIn == true) AccountHeaderMenu(auth: runtime!.auth, professional: widget.professional, busy: _busy,
             onManage: () => setState(() => _manage = true), onEdit: widget.professional ? null : _openLocalProfile,
@@ -515,7 +524,7 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
                   ),
                   const SizedBox(height: 8),
                   Text(_mode == 'signup'
-                      ? (widget.professional ? (widget.adminEntry ? 'Crie sua identidade de acesso. A habilitação administrativa será realizada separadamente pela instituição.' : 'Crie sua conta profissional e escolha a UBS onde atua. A administração precisa aprovar sua solicitação.') : 'Crie uma conta para guardar uma cópia online do seu plano e enviar dúvidas à UBS. É opcional e precisa de internet.')
+                      ? (widget.professional ? (widget.adminEntry ? 'Crie sua identidade de acesso. A habilitação administrativa será realizada separadamente pela instituição.' : 'Crie sua conta profissional e escolha a UBS onde atua. A administração precisa aprovar sua solicitação.') : 'Ative sua conta online para guardar uma cópia do plano e acessar serviços da UBS. Você pode continuar usando a Petita sem internet.')
                       : _mode == 'reset'
                           ? 'Informe o e-mail da sua conta para receber um código de recuperação.'
                           : (widget.professional ? (widget.adminEntry ? 'Use sua conta Google ou seu e-mail. O acesso administrativo depende de habilitação institucional.' : 'Use sua conta Google ou seu e-mail. O acesso à equipe depende da aprovação institucional.') : 'Use o e-mail e a senha da sua conta online. Seu plano salvo neste aparelho continua disponível.')),
@@ -838,6 +847,18 @@ class _InstitutionalAccountScreenState extends State<InstitutionalAccountScreen>
               ],
             )),
         ])));
+    if (widget.professional) return screen;
+    final theme = Theme.of(context);
+    const purple = Color(0xFF8054AD);
+    const surface = Color(0xFFFBF8FD);
+    return Theme(data: theme.copyWith(
+      colorScheme: theme.colorScheme.copyWith(primary: purple),
+      scaffoldBackgroundColor: surface,
+      appBarTheme: const AppBarTheme(backgroundColor: surface, foregroundColor: purple, centerTitle: true),
+      filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
+        backgroundColor: purple, foregroundColor: Colors.white, minimumSize: const Size.fromHeight(48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)))),
+    ), child: screen);
   }
 }
 
