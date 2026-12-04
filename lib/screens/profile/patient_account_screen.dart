@@ -66,10 +66,11 @@ class _PatientAccountScreenState extends State<PatientAccountScreen> {
     if (mounted) await _reload();
   }
 
-  Widget _panel(Widget child) => Container(
-    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: _line)),
-    padding: const EdgeInsets.all(16), child: child,
+  Widget _panel(Widget child) => Material(
+    color: Colors.white,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: _line)),
+    clipBehavior: Clip.antiAlias,
+    child: Padding(padding: const EdgeInsets.all(16), child: child),
   );
 
   Widget _section(String text) => Padding(
