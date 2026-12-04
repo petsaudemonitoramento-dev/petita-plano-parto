@@ -8,6 +8,7 @@ class AppRoutes {
   static const responsibility = '/responsibility';
   static const about = '/about';
   static const profile = '/profile';
+  static const patientAccount = '/patient-account';
   static const institutional = '/institutional';
   static const planSync = '/plan-sync';
   static const professionalAccount = '/professional-account';
