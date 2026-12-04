@@ -12,8 +12,8 @@ void main() {
     await tester.pumpWidget(MaterialApp(
       home: const HomeScreen(),
       routes: {
-        AppRoutes.institutional: (context) {
-          expect(ModalRoute.of(context)?.settings.arguments, 'login');
+        AppRoutes.patientAccount: (context) {
+          expect(ModalRoute.of(context)?.settings.arguments, isNull);
           return const Scaffold(body: Text('Tela de conta'));
         },
       },
