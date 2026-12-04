@@ -10,9 +10,21 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  Future<void> waitForLocalData(WidgetTester tester) async {
+    for (var i = 0; i < 120; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump(const Duration(milliseconds: 16));
+      if (find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+        await tester.pump();
+        return;
+      }
+    }
+    fail('A área de contas não concluiu a leitura local.');
+  }
+
   testWidgets('guest can open local account area without a remote session', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: PatientAccountScreen()));
-    await tester.pumpAndSettle();
+    await waitForLocalData(tester);
     expect(find.text('Você pode usar a Petita sem conta'), findsOneWidget);
     expect(find.text('Seu plano funciona sem internet'), findsOneWidget);
     expect(find.text('Começar meu plano'), findsOneWidget);
@@ -27,7 +39,7 @@ void main() {
     await storage.saveAnswers([BirthPlanAnswer(questionId: 'nome_gestante', values: ['Pessoa fictícia'])]);
     for (var i = 0; i < 2; i++) {
       await tester.pumpWidget(const MaterialApp(home: PatientAccountScreen()));
-      await tester.pumpAndSettle();
+      await waitForLocalData(tester);
       expect(find.text('Pessoa fictícia'), findsOneWidget);
       expect(find.text('Perfil salvo neste dispositivo'), findsOneWidget);
       expect(find.textContaining('1 de '), findsOneWidget);
