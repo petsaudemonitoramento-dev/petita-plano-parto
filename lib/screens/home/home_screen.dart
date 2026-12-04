@@ -203,7 +203,7 @@ class _HomeAction extends StatelessWidget {
   Widget build(BuildContext context) => Material(
     color: Colors.white, borderRadius: BorderRadius.circular(20),
     child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(20),
-      child: Container(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      child: Ink(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
         decoration: BoxDecoration(borderRadius: BorderRadius.circular(20),
           border: Border.all(color: const Color(0xFFEDE3F8))),
         child: Row(children: [

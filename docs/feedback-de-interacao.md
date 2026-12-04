@@ -1,0 +1,2 @@
+# Feedback visual de toque — Petita
+Tema Material: destaque ao toque nos botões padrão e foco de teclado. Opções de diálogo usam a própria cor da aparência personalizada e uma camada tonal discreta, sem mudar a seleção ou o fluxo. Cards de entrada usam Ink para que o efeito de toque fique acima da decoração. Mantidas as ações, bloqueios e mensagens de carregamento existentes. Validar em iOS, Android e web; testar toque, arraste cancelado, teclado, acessibilidade, seleção múltipla e login/sincronização. Não é um estado de sucesso.

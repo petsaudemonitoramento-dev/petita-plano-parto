@@ -1836,7 +1836,7 @@ class _PetitaTypingBubble extends StatelessWidget {
   );
 }
 
-class _ChoicePill extends StatelessWidget {
+class _ChoicePill extends StatefulWidget {
   const _ChoicePill({required this.label, required this.icon, required this.onTap, this.selected = false, this.primary = false, this.help = false});
   final String label;
   final IconData icon;
@@ -1846,15 +1846,29 @@ class _ChoicePill extends StatelessWidget {
   final bool help;
 
   @override
+  State<_ChoicePill> createState() => _ChoicePillState();
+}
+
+class _ChoicePillState extends State<_ChoicePill> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     final accent = PetitaAppearanceScope.paletteOf(context).accent;
+    final selected = widget.selected;
+    final primary = widget.primary;
+    final help = widget.help;
     final filled = selected || primary;
-    final fillColor = selected ? accent : (primary ? PetitaAppearanceScope.paletteOf(context).confirm : (help ? const Color(0xFFFFF0DC) : Colors.white));
+    final baseFill = selected ? accent : (primary ? PetitaAppearanceScope.paletteOf(context).confirm : (help ? const Color(0xFFFFF0DC) : Colors.white));
+    final fillColor = _pressed ? Color.alphaBlend(AppColors.petDarkBlue.withAlpha(32), baseFill) : baseFill;
     return InkWell(
       borderRadius: BorderRadius.circular(18),
-      onTap: onTap,
+      onTap: widget.onTap,
+      onHighlightChanged: (value) {
+        if (mounted && _pressed != value) setState(() => _pressed = value);
+      },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+        duration: MediaQuery.of(context).disableAnimations ? Duration.zero : Duration(milliseconds: _pressed ? 70 : 150),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
         decoration: BoxDecoration(
           color: fillColor,
@@ -1864,13 +1878,13 @@ class _ChoicePill extends StatelessWidget {
         ),
         constraints: const BoxConstraints(minHeight: 54),
         child: Row(children: [
-          Icon(icon, size: 20,
+          Icon(widget.icon, size: 20,
               color: filled ? Colors.white
                   : (help ? const Color(0xFF8B5D1D) : accent)),
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              label,
+              widget.label,
               softWrap: true,
               style: TextStyle(
                 fontSize: 15,

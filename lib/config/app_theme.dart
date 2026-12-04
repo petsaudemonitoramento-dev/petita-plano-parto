@@ -24,6 +24,11 @@ class AppTheme {
         surface: AppColors.card,
       ),
       scaffoldBackgroundColor: AppColors.background,
+      // A visible press response for Material controls, including touch and web.
+      splashColor: AppColors.primaryPink.withAlpha(35),
+      highlightColor: AppColors.primaryPink.withAlpha(28),
+      hoverColor: AppColors.primaryPink.withAlpha(14),
+      focusColor: AppColors.primaryPink.withAlpha(40),
       fontFamily: 'Roboto',
       pageTransitionsTheme: const PageTransitionsTheme(builders: {
         TargetPlatform.android: CupertinoPageTransitionsBuilder(),
@@ -39,6 +44,7 @@ class AppTheme {
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primaryPink,
           foregroundColor: Colors.white,
+          overlayColor: AppColors.petDarkBlue.withAlpha(55),
           minimumSize: const Size.fromHeight(58),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
           textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
@@ -47,11 +53,33 @@ class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.petDarkBlue,
+          overlayColor: AppColors.primaryPink.withAlpha(40),
           side: const BorderSide(color: AppColors.primaryPink),
           minimumSize: const Size.fromHeight(50),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
           textStyle: const TextStyle(fontWeight: FontWeight.w700),
         ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: ButtonStyle(overlayColor: MaterialStateProperty.resolveWith<Color?>(
+          (states) => states.contains(MaterialState.pressed)
+              ? AppColors.petDarkBlue.withAlpha(46)
+              : null,
+        )),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: ButtonStyle(overlayColor: MaterialStateProperty.resolveWith<Color?>(
+          (states) => states.contains(MaterialState.pressed)
+              ? AppColors.primaryPink.withAlpha(40)
+              : null,
+        )),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: ButtonStyle(overlayColor: MaterialStateProperty.resolveWith<Color?>(
+          (states) => states.contains(MaterialState.pressed)
+              ? AppColors.primaryPink.withAlpha(40)
+              : null,
+        )),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
