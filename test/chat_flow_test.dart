@@ -390,8 +390,15 @@ void main() {
     final field = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
     expect(tester.widget<TextField>(field).controller!.text, 'Minha observação escrita de teste.');
     await tester.enterText(field, 'Minha observação atualizada.');
+    await tester.pump();
+    await tester.ensureVisible(find.text('Salvar minha escolha'));
     await tester.tap(find.text('Salvar minha escolha'));
+    for (var i = 0; i < 120 && find.byType(AlertDialog).evaluate().isNotEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
     expect((await storage.loadAnswers()).singleWhere((a) => a.questionId == 'observacoes_finais').values, ['Minha observação atualizada.']);
     expect(tester.takeException(), isNull);
   });
