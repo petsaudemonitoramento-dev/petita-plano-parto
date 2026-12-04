@@ -151,8 +151,23 @@ class NeonApiClient {
         'operation_id': _id(operationId),
         'terms_version': termsVersion,
       });
-  Future<List<Map<String, dynamic>>> listPlans() =>
-      _request('GET', '/api/plans');
+  Future<List<Map<String, dynamic>>> getQuestionnaire({int? version}) =>
+      _request('GET', version == null ? '/api/questionnaire' : '/api/questionnaire/$version', isPublic: true);
+  Future<List<Map<String, dynamic>>> listQuestionnaireVersions() =>
+      _request('GET', '/api/admin/questionnaire');
+  Future<List<Map<String, dynamic>>> getAdminQuestionnaire(int version) =>
+      _request('GET', '/api/admin/questionnaire/$version');
+  Future<List<Map<String, dynamic>>> saveQuestionnaireDraft(int baseVersion, List<Map<String, dynamic>> questions) =>
+      _request('POST', '/api/admin/questionnaire/draft', body: {'base_version': baseVersion, 'questions': questions});
+  Future<List<Map<String, dynamic>>> publishQuestionnaire(int draftVersion, int baseVersion) =>
+      _request('POST', '/api/admin/questionnaire/publish', body: {'draft_version': draftVersion, 'base_version': baseVersion, 'reviewed': true});
+  Future<List<Map<String, dynamic>>> listPlans() async {
+    try { return await _request('GET', '/api/plans/versioned'); }
+    on NeonApiException catch (e) {
+      if (e.status != 404) rethrow;
+      return _request('GET', '/api/plans');
+    }
+  }
   Future<List<Map<String, dynamic>>> syncPlan({
     required String id,
     required int expectedRevision,
@@ -168,6 +183,24 @@ class NeonApiClient {
         'dpp': dppIso,
         'companion': companion,
         'answers': answers,
+      });
+  Future<List<Map<String, dynamic>>> syncVersionedPlan({
+    required String id,
+    required int expectedRevision,
+    String? patientName,
+    String? dppIso,
+    String? companion,
+    required Map<String, List<String>> answers,
+    required int questionnaireVersion,
+  }) =>
+      _request('POST', '/api/plans', body: {
+        'id': _id(id),
+        'expected_revision': expectedRevision,
+        'patient_name': patientName,
+        'dpp': dppIso,
+        'companion': companion,
+        'answers': answers,
+        'questionnaire_version': questionnaireVersion,
       });
   Future<List<Map<String, dynamic>>> getUbsPreference() =>
       _request('GET', '/api/patient/ubs-preference');

@@ -60,10 +60,16 @@ baseline_cert = cert(a.baseline)
 baseline_abis = abis(a.baseline)
 assert baseline_cert, 'Baseline signing certificate unavailable'
 assert baseline_abis, 'Baseline ABI libraries unavailable'
-# Only the explicit reviewed mascot asset additions may differ from the baseline.
+# Only reviewed mascot additions and the explicitly authorized peridural wording may differ.
 mascot_root = Path('assets/mascot')
 mascot_manifest = json.loads((mascot_root/'manifesto.json').read_text())
 expected_assets = dict(baseline_assets)
+questionnaire = Path('assets/data/birth_plan_flow.json')
+run('python3', 'tools/check_frozen_questionnaire.py')
+old = 'Analgesia medicamentosa, se indicada e disponível'.encode('utf-8')
+new = 'Analgesia medicamentosa (peridural), se indicada e disponível'.encode('utf-8')
+assert hashlib.sha256(questionnaire.read_bytes().replace(new, old, 1)).hexdigest() == baseline_assets['data/birth_plan_flow.json']
+expected_assets['data/birth_plan_flow.json'] = sha(questionnaire)
 for item in mascot_manifest['arquivos']:
     path = mascot_root/item['arquivo']
     assert sha(path) == item['sha256']

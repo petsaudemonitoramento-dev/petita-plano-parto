@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:plano_parto_pet_saude/services/initial_questionnaire.dart';
+import 'package:plano_parto_pet_saude/models/questionnaire_snapshot.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plano_parto_pet_saude/screens/chat/chat_screen.dart';
 import 'package:plano_parto_pet_saude/screens/birth_plan/birth_plan_summary_screen.dart';
@@ -353,6 +356,43 @@ void main() {
     await tester.tap(find.text('Ver meu plano'));
     await tester.pumpAndSettle();
     expect(find.text('Resumo de teste'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('versioned plan saves personal observations and opens the real editable summary', (tester) async {
+    final snapshot = QuestionnaireSnapshot.fromJson(jsonDecode(initialQuestionnaireJson) as Map<String, dynamic>);
+    final storage = StorageService();
+    await storage.pinNewQuestionnaire(snapshot);
+    await storage.saveAnswers(syntheticAnswers(snapshot.questions.take(31).toList()));
+    setViewport(tester, const Size(800, 1200));
+    await tester.pumpWidget(MaterialApp(home: const ChatScreen(),
+      routes: {'/summary': (_) => const BirthPlanSummaryScreen()}));
+    await tester.pumpAndSettle();
+    await tapChoice(tester, 'Montar meu plano');
+    await tester.tap(find.text('Continuar meu plano'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.tap(find.text('Escrever minhas observações'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Minha observação escrita de teste.');
+    await tester.tap(find.byIcon(Icons.send));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byKey(const Key('petita_completion_scene')), findsOneWidget);
+    expect((await storage.loadAnswers()).length, 32);
+    await tester.tap(find.text('Ver meu plano'));
+    await tester.pumpAndSettle();
+    final edit = find.byKey(const ValueKey('edit_answer_observacoes_finais'));
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    final field = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+    expect(tester.widget<TextField>(field).controller!.text, 'Minha observação escrita de teste.');
+    await tester.enterText(field, 'Minha observação atualizada.');
+    await tester.tap(find.text('Salvar minha escolha'));
+    await tester.pumpAndSettle();
+    expect((await storage.loadAnswers()).singleWhere((a) => a.questionId == 'observacoes_finais').values, ['Minha observação atualizada.']);
     expect(tester.takeException(), isNull);
   });
 

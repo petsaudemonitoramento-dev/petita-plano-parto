@@ -8,13 +8,37 @@ const only = (b, keys) => { if (!b || Array.isArray(b) || typeof b !== 'object' 
 const q = (sql, params = [], isPublic = false) => ({sql, params, isPublic});
 const consentVersion='2026-10-21-v1';
 const allowedAnswers=new Set(["nome_gestante","dpp","semanas_gestacao","ubs_referencia","cenario_parto","prioridade_parto","acompanhante_principal","doula","apoio_comunicacao","acompanhamento_continuo","comunicacao_equipe","movimentacao","posicao_contracoes","alimentacao","ambiente","informacao_procedimentos","alivio_dor","posicao_nascimento","episiotomia","toque_vaginal","kristeller","cordao_umbilical","bebe_primeira_hora","cuidados_nao_urgentes","alojamento_conjunto","orientacoes_posparto","cesarea","privacidade","registros_fotograficos","preferencias_culturais","observacoes_finais"]);
-function answers(v) {
-  if (!v || typeof v!=='object' || Array.isArray(v) || Object.keys(v).some(k=>!allowedAnswers.has(k))) invalid();
+function answers(v, version = null) {
+  if (!v || typeof v!=='object' || Array.isArray(v) || Object.keys(v).length>60 || Object.keys(v).some(k=>version==null ? !allowedAnswers.has(k) : !/^[a-z][a-z0-9_]{0,63}$/.test(k))) invalid();
   for (const values of Object.values(v)) {
     if(!Array.isArray(values)||values.length>30||values.some(x=>typeof x!=='string'||x.length>1500)) invalid();
   }
-  if(Buffer.byteLength(JSON.stringify(v))>12000) invalid();
+  if(Buffer.byteLength(JSON.stringify(v))>(version==null?12000:64000)) invalid();
   return JSON.stringify(v);
+}
+const positiveVersion=v=>{if(!Number.isSafeInteger(v)||v<1||v>2147483647)invalid();return v;};
+const coreOrder=['nome_gestante','dpp','semanas_gestacao','ubs_referencia'];
+function questionnaire(v) {
+  if(!Array.isArray(v)||v.length<5||v.length>60||Buffer.byteLength(JSON.stringify(v))>175000)invalid();
+  const ids=new Set();
+  const reserved=new Set(['Concluir seleção','Escrever minha resposta','Quero entender melhor','Montar meu plano','Ver meu plano','Minha conta','Minhas dúvidas','Enviar dúvida à UBS','Ainda tenho dúvida','Resposta satisfatória','Essa resposta ajudou','Enviar para Equipe UBS','Criar cadastro local','Abrir cadastro','Perfil da gestante']);
+  const result=v.map(x=>{
+    only(x,['id','section','question','options','multiple','allowOther','reportTitle','explanation']);
+    const id=text(x.id,1,64);if(!/^[a-z][a-z0-9_]*$/.test(id)||ids.has(id))invalid();ids.add(id);
+    if(!Array.isArray(x.options)||x.options.length>30||typeof x.multiple!=='boolean'||typeof x.allowOther!=='boolean')invalid();
+    const options=x.options.map(o=>text(o,1,500));if(new Set(options).size!==options.length||options.some(o=>reserved.has(o)))invalid();
+    if(x.multiple&&options.length<2)invalid();
+    return {id,section:text(x.section,1,100),question:text(x.question,3,600),options,multiple:x.multiple,allowOther:x.allowOther,reportTitle:text(x.reportTitle,1,150),explanation:typeof x.explanation==='string'&&x.explanation.trim().length<=4000?x.explanation.trim():invalid()};
+  });
+  if(coreOrder.some((id,i)=>result[i].id!==id)||result.at(-1).id!=='observacoes_finais')invalid();
+  if(result[1].options.length!==0||result.slice(0,4).some(q=>q.multiple)||result.at(-1).multiple)invalid();
+  const protectedCore=[{"id":"nome_gestante","options":["Prefiro não informar"],"allowOther":false,"multiple":false},{"id":"dpp","options":[],"allowOther":false,"multiple":false},{"id":"semanas_gestacao","options":["Menos de 12 semanas","12 a 19 semanas","20 a 27 semanas","28 a 36 semanas","37 semanas ou mais","Não sei informar","Prefiro não informar"],"allowOther":false,"multiple":false},{"id":"ubs_referencia","options":["UBS - Estação Velha","UBS - Antônio Aurélio Ventura (Cinza)","UBS - Romualdo Brito de Figueiredo","Outra UBS"],"allowOther":true,"multiple":false}];
+  for(let i=0;i<protectedCore.length;i++){
+    const original=protectedCore[i], revised=result[i];
+    if(JSON.stringify(revised.options)!==JSON.stringify(original.options)||revised.allowOther!==original.allowOther||revised.multiple!==original.multiple)invalid();
+  }
+  if(result[1].reportTitle!=='Data provável do parto (DPP)'||result[2].reportTitle!=='Idade gestacional')invalid();
+  return JSON.stringify(result);
 }
 const nullableText=(v,max)=>v==null?null:text(v,1,max);
 function isoDate(v) {
@@ -25,6 +49,21 @@ function isoDate(v) {
   return v;
 }
 export function route(method, path, body = {}) {
+  if(method==='GET' && path==='/api/questionnaire'){noBody(body);return q('select version,questions from petita.questionnaire_versions where published order by version desc limit 1',[],true);}
+  const versionPath=path.match(/^\/api\/questionnaire\/([1-9][0-9]*)$/);
+  if(method==='GET' && versionPath){noBody(body);return q('select version,questions from petita.questionnaire_versions where published and version=$1',[positiveVersion(Number(versionPath[1]))],true);}
+  if(method==='GET' && path==='/api/admin/questionnaire'){noBody(body);return q('select version,published,base_version,created_at,created_by from petita.questionnaire_versions where petita_private.is_admin() order by version desc limit 100');}
+  const adminVersion=path.match(/^\/api\/admin\/questionnaire\/([1-9][0-9]*)$/);
+  if(method==='GET' && adminVersion){noBody(body);return q('select version,published,base_version,questions from petita.questionnaire_versions where petita_private.is_admin() and version=$1',[positiveVersion(Number(adminVersion[1]))]);}
+  if(method==='POST' && path==='/api/admin/questionnaire/draft'){
+    only(body,['base_version','questions']);
+    return {...q('insert into petita.questionnaire_versions(published,base_version,questions,created_by) values(false,$1,$2::jsonb,petita_private.actor_id()) returning version',[positiveVersion(body.base_version),questionnaire(body.questions)]),requireRow:true};
+  }
+  if(method==='POST' && path==='/api/admin/questionnaire/publish'){
+    only(body,['draft_version','base_version','reviewed']);
+    if(body.reviewed!==true)invalid();
+    return q('select petita.publish_questionnaire($1,$2) as version',[positiveVersion(body.draft_version),positiveVersion(body.base_version)]);
+  }
   if(method==='POST' && path==='/api/admin-candidate/profile'){noBody(body);return {...q('select petita.ensure_admin_candidate() as id'),enrollment:true};}
   if(method==='GET' && path==='/api/admin-candidate/request'){noBody(body);return q('select * from petita.my_admin_request()');}
   if(method==='GET' && path==='/api/admin/admin-requests'){noBody(body);return q('select * from petita.list_admin_requests()');}
@@ -48,15 +87,25 @@ export function route(method, path, body = {}) {
     return {...q("insert into petita.sync_consent_events(patient_id,terms_version,operation_id,action) values(petita_private.actor_id(),$1,$2::uuid,$3) on conflict(patient_id,operation_id) do nothing returning terms_version,action,created_at",[consentVersion,uuid(body.operation_id),grant?'grant':'withdraw']), requireRow:true, actorLock:true};
   }
   if (method==='GET' && path==='/api/plans') {
-    noBody(body); return q('select id,patient_name,dpp,companion,answers_json,revision,updated_at from petita.birth_plans order by updated_at desc limit 25');
+    noBody(body); return q("select id,patient_name,dpp,companion,answers_json,revision,updated_at from petita.birth_plans where (to_jsonb(birth_plans)->>'questionnaire_version') is null order by updated_at desc limit 25");
+  }
+  if (method==='GET' && path==='/api/plans/versioned') {
+    noBody(body); return q("select id,patient_name,dpp,companion,answers_json,revision,updated_at,(to_jsonb(birth_plans)->>'questionnaire_version')::integer as questionnaire_version from petita.birth_plans order by updated_at desc limit 25");
   }
   if (method==='POST' && path==='/api/plans') {
-    only(body,['id','expected_revision','patient_name','dpp','companion','answers']);
+    only(body,['id','expected_revision','patient_name','dpp','companion','answers','questionnaire_version']);
+    const version=body.questionnaire_version==null?null:positiveVersion(body.questionnaire_version);
     const rev=body.expected_revision;
     if(!Number.isInteger(rev)||rev<0||rev>2147483646) invalid();
-    const params=[uuid(body.id),nullableText(body.patient_name,240),isoDate(body.dpp),nullableText(body.companion,240),answers(body.answers)];
-    if(rev===0) return {...q('insert into petita.birth_plans(id,patient_id,ubs_code,patient_name,dpp,companion,answers_json) values($1::uuid,petita_private.actor_id(),petita_private.actor_ubs(),$2,$3::date,$4,$5::jsonb) on conflict(id) do nothing returning id,revision,updated_at',params), requireRow:true, actorLock:true};
-    return {...q('update petita.birth_plans set patient_name=$2,dpp=$3::date,companion=$4,answers_json=$5::jsonb,ubs_code=petita_private.actor_ubs(),revision=revision+1 where id=$1::uuid and revision=$6 returning id,revision,updated_at',[...params,rev]),requireRow:true,actorLock:true};
+    const params=[uuid(body.id),nullableText(body.patient_name,240),isoDate(body.dpp),nullableText(body.companion,240),answers(body.answers,version)];
+    // Legacy clients retain their original contract and cannot overwrite a
+    // versioned plan. The compatibility expression also supports pre-015 DBs.
+    if(version===null) {
+      if(rev===0) return {...q('insert into petita.birth_plans(id,patient_id,ubs_code,patient_name,dpp,companion,answers_json) values($1::uuid,petita_private.actor_id(),petita_private.actor_ubs(),$2,$3::date,$4,$5::jsonb) on conflict(id) do nothing returning id,revision,updated_at',params),requireRow:true,actorLock:true};
+      return {...q("update petita.birth_plans set patient_name=$2,dpp=$3::date,companion=$4,answers_json=$5::jsonb,ubs_code=petita_private.actor_ubs(),revision=revision+1 where id=$1::uuid and revision=$6 and (to_jsonb(birth_plans)->>'questionnaire_version') is null returning id,revision,updated_at",[...params,rev]),requireRow:true,actorLock:true};
+    }
+    if(rev===0) return {...q('insert into petita.birth_plans(id,patient_id,ubs_code,patient_name,dpp,companion,answers_json,questionnaire_version) values($1::uuid,petita_private.actor_id(),petita_private.actor_ubs(),$2,$3::date,$4,$5::jsonb,$6::integer) on conflict(id) do nothing returning id,revision,updated_at',[...params,version]),requireRow:true,actorLock:true};
+    return {...q('update petita.birth_plans set patient_name=$2,dpp=$3::date,companion=$4,answers_json=$5::jsonb,ubs_code=petita_private.actor_ubs(),revision=revision+1 where id=$1::uuid and revision=$7 and questionnaire_version IS NOT DISTINCT FROM $6::integer returning id,revision,updated_at',[...params,version,rev]),requireRow:true,actorLock:true};
   }
   if (method === 'GET' && path === '/api/knowledge') { noBody(body); return q('select id,category,question,keywords,answer,risk_level from petita.knowledge_base order by created_at desc limit 200',[],true); }
   if (method === 'GET' && path === '/api/knowledge/categories') { noBody(body); return q('select name from petita.knowledge_categories order by name',[],true); }

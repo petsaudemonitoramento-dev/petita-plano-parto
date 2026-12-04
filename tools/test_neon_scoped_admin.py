@@ -82,6 +82,37 @@ class ScopedAdminTests(unittest.TestCase):
         self.value('admin',f"SELECT petita.set_local_admin('{base.TEAM_A}',false)")
         self.assertEqual(self.value('team-a','SELECT petita.admin_scope()'),'none')
         self.deny('team-a','SELECT * FROM petita.list_professional_approvals()')
+    def test_questionnaire_versions_and_rls(self):
+        self.value('admin', f"SELECT petita.set_local_admin('{base.TEAM_A}',true)")
+        published = int(self.value('admin','SELECT max(version) FROM petita.questionnaire_versions WHERE published'))
+        self.assertEqual(self.value('', 'SELECT count(*) FROM petita.questionnaire_versions WHERE published'),'1')
+        statement = f"""INSERT INTO petita.questionnaire_versions(published,base_version,questions,created_by)
+          SELECT false,version,questions,petita_private.actor_id() FROM petita.questionnaire_versions
+          WHERE version={published} RETURNING version"""
+        self.deny('team-a',statement)
+        self.deny('patient-a',statement)
+        draft = int(self.value('admin',statement))
+        self.assertEqual(self.value('team-a',f'SELECT count(*) FROM petita.questionnaire_versions WHERE version={draft}'),'0')
+        self.assertEqual(self.value('',f'SELECT count(*) FROM petita.questionnaire_versions WHERE version={draft}'),'0')
+        self.deny('team-a',f'SELECT petita.publish_questionnaire({draft},{published})')
+        self.deny('admin',f'UPDATE petita.questionnaire_versions SET published=true WHERE version={draft}')
+        new = int(self.value('admin',f'SELECT petita.publish_questionnaire({draft},{published})'))
+        self.assertGreater(new,published)
+        self.deny('admin',f'SELECT petita.publish_questionnaire({draft},{published})')
+        self.assertEqual(self.value('',f'SELECT count(*) FROM petita.questionnaire_versions WHERE version IN ({published},{new})'),'2')
+        patient=enrollment.fixture()
+        self.value(patient,'SELECT petita.ensure_patient_profile()')
+        self.value(patient,f"""INSERT INTO petita.sync_consent_events(patient_id,terms_version,operation_id,action)
+          VALUES(petita_private.actor_id(),'{enrollment.VER}','{enrollment.uid()}','grant')""")
+        plan=enrollment.uid()
+        self.value(patient,f"""INSERT INTO petita.birth_plans(id,patient_id,answers_json,questionnaire_version)
+          VALUES('{plan}',petita_private.actor_id(),'{{"nome_gestante":["Sintetico"]}}',{published})""")
+        self.deny(patient,f'UPDATE petita.birth_plans SET questionnaire_version={new} WHERE id=\'{plan}\'')
+        self.deny(patient,f"""UPDATE petita.birth_plans SET answers_json='{{"q_desconhecida":["x"]}}' WHERE id='{plan}'""")
+        self.assertEqual(self.value(patient,f"SELECT questionnaire_version FROM petita.birth_plans WHERE id='{plan}'"),str(published))
+        self.assertEqual(self.value('admin',f"SELECT count(*) FROM petita.birth_plans WHERE id='{plan}'"),'0')
+        self.value('admin', f"SELECT petita.set_local_admin('{base.TEAM_A}',false)")
+
     def test_general_admin_request_not_sent_to_local(self):
         self.value('admin',f"SELECT petita.set_local_admin('{base.TEAM_A}',true)")
         s=enrollment.uid()
@@ -105,7 +136,7 @@ def main():
           CREATE TABLE neon_auth.account("userId" uuid REFERENCES neon_auth."user"(id),"providerId" text,PRIMARY KEY("userId","providerId"));
           GRANT USAGE ON SCHEMA neon_auth TO petita_test_migrator WITH GRANT OPTION;
           GRANT SELECT ON neon_auth."user",neon_auth.account TO petita_test_migrator WITH GRANT OPTION;''','postgres')
-        for name in ['004_auth_enrollment','005_sync_consent','006_patient_ubs','007_patient_signup','008_educational_knowledge','009_patient_no_ubs_preference','010_professional_enrollment','011_admin_google_approval','012_scoped_admin','013_global_admin_promotion','014_access_mail']:
+        for name in ['004_auth_enrollment','005_sync_consent','006_patient_ubs','007_patient_signup','008_educational_knowledge','009_patient_no_ubs_preference','010_professional_enrollment','011_admin_google_approval','012_scoped_admin','013_global_admin_promotion','014_access_mail','015_questionnaire_versions']:
             base.sql(f"SET petita.migration_target='isolated-homologation'; SET petita.auth_issuer='{base.ISSUER}';\n"+(base.MIGRATIONS/f'{name}.up.sql').read_text(),'petita_test_migrator')
         result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(ScopedAdminTests))
         return 0 if result.wasSuccessful() else 1

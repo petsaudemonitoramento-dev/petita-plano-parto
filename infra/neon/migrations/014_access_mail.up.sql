@@ -2,7 +2,7 @@
 BEGIN;
 DO $$ BEGIN
  IF current_setting('petita.migration_target',true) IS DISTINCT FROM 'isolated-homologation'
- OR (SELECT array_agg(version ORDER BY version) FROM petita_private.schema_migrations) IS DISTINCT FROM ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13]
+ OR (SELECT array_agg(version ORDER BY version) FROM petita_private.schema_migrations) NOT IN (ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13], ARRAY[1,2,3,4,5,6,7,8,9,10,11,12,13,15])
  THEN RAISE EXCEPTION 'isolated homologation with migrations 001-013 required'; END IF;
 END $$;
 -- Only the dedicated worker role executes the bounded delivery functions.
