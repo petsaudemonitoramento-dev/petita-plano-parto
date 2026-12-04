@@ -1,8 +1,10 @@
+import '../../widgets/local_persistence_feedback.dart';
 import 'package:flutter/material.dart';
 import '../../config/app_info.dart';
 import '../../config/app_routes.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/petita_animated_mascot.dart';
+import '../../widgets/petita_appearance.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -16,6 +18,28 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.pushNamed(context, AppRoutes.chat);
   }
 
+  Future<void> _personalize(PetitaAppearanceController controller) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) => PetitaAppearanceScope(
+        controller: controller,
+        child: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const PetitaPalettePicker(),
+              const SizedBox(height: 20),
+              FilledButton(onPressed: () => Navigator.pop(sheetContext),
+                child: const Text('Concluir')),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _removeConsent() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -24,7 +48,7 @@ class _HomeScreenState extends State<HomeScreen> {
         content: const Text(
           'O perfil e as respostas do Plano de Parto salvos neste dispositivo serão apagados. '
           'Será necessário aceitar novamente os termos para preencher o aplicativo. '
-          'Isso não apaga dados que já foram sincronizados com serviços online.',
+          'Isso não apaga registros já enviados à nuvem. Envios pendentes locais serão cancelados; a retirada online será confirmada ao reconectar a conta.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancelar')),
@@ -36,7 +60,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (confirmed != true) return;
-    await StorageService().revokeConsentAndClearPatientData();
+    if (!await confirmLocalChange(context, () => StorageService().revokeConsentAndClearPatientData())) return;
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Aceite retirado e dados locais do plano e perfil apagados.')),
@@ -45,6 +69,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final appearance = PetitaAppearanceScope.of(context);
+    final palette = appearance?.value ?? PetitaPalette.rosa;
+    final media = MediaQuery.of(context);
+    final heroHeight = (media.size.height - media.padding.vertical - 84).clamp(0.0, 1000.0).toDouble();
     return Scaffold(
       backgroundColor: const Color(0xFFF9F6FF),
       body: SafeArea(child: Center(child: ConstrainedBox(
@@ -58,18 +86,19 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Image.asset('assets/images/pet_saude_avatar.png')),
               const SizedBox(width: 10),
               const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('PETITA', style: TextStyle(fontSize: 19, letterSpacing: 2, fontWeight: FontWeight.w900, color: Color(0xFF4E237F))),
+                Text('Petita', style: TextStyle(fontSize: 23, letterSpacing: .15, fontWeight: FontWeight.w500, color: Color(0xFF4E237F))),
                 Text('Seu espaço de cuidado', style: TextStyle(fontSize: 11, color: Color(0xFF806D98))),
               ])),
               Container(width: 46, height: 46, padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15)),
                 child: Image.asset('assets/images/ufcg_avatar.png', fit: BoxFit.contain)),
             ]),
-            const SizedBox(height: 18),
+            const SizedBox(height: 14),
             Container(
+              constraints: BoxConstraints(minHeight: heroHeight),
               decoration: BoxDecoration(
-                gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
-                  colors: [Color(0xFF6332AB), Color(0xFF9B4DE0), Color(0xFFF268AA)]),
+                gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
+                  colors: palette.heroColors),
                 borderRadius: BorderRadius.circular(34),
                 boxShadow: [BoxShadow(color: const Color(0xFF8C46C9).withAlpha((255 * 0.27).round()),
                   blurRadius: 32, offset: const Offset(0, 15))],
@@ -80,14 +109,16 @@ class _HomeScreenState extends State<HomeScreen> {
                 Positioned(left: -50, bottom: 20, child: Container(width: 115, height: 115,
                   decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withAlpha((255 * 0.08).round())))),
                 Padding(padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
-                  child: Column(children: [
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: (heroHeight - 42).clamp(0.0, 1000.0).toDouble()),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                     Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                       Icon(Icons.auto_awesome_rounded, size: 14, color: Colors.white.withAlpha((255 * 0.9).round())),
                       const SizedBox(width: 7),
                       const Flexible(child: Text('SUA JORNADA COMEÇA AQUI', textAlign: TextAlign.center, style: TextStyle(
                         color: Colors.white, fontSize: 11, letterSpacing: 1.3, fontWeight: FontWeight.w800))),
                     ]),
-                    const PetitaAnimatedMascot(size: 168),
+                    PetitaAnimatedMascot(size: (media.size.width * 0.50).clamp(148.0, 210.0).toDouble()),
                     const SizedBox(height: 2),
                     const Text('Olá, eu sou a Petita!', textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700)),
@@ -109,7 +140,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       label: const Text('Criar meu plano de parto',
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
                     )),
-                    const SizedBox(height: 12),
+                    if (appearance != null)
+                      TextButton.icon(
+                        key: const Key('petita_personalize_link'),
+                        onPressed: () => _personalize(appearance),
+                        style: TextButton.styleFrom(foregroundColor: Colors.white),
+                        icon: const Icon(Icons.palette_outlined, size: 16),
+                        label: const Text('Personalizar Petita', style: TextStyle(decoration: TextDecoration.underline, decorationColor: Colors.white)),
+                      ),
+                    const SizedBox(height: 4),
                     const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                       Icon(Icons.shield_outlined, color: Colors.white, size: 15),
                       SizedBox(width: 6),
@@ -117,17 +156,21 @@ class _HomeScreenState extends State<HomeScreen> {
                         style: TextStyle(color: Colors.white, fontSize: 12))),
                     ]),
                   ]),
+                  ),
                 ),
               ]),
             ),
+            const SizedBox(height: 18),
+            _HomeAction(
+              icon: Icons.account_circle_outlined,
+              title: 'Minha conta',
+              subtitle: 'Entrar, criar conta ou editar meus dados',
+              onTap: () => Navigator.pushNamed(context, AppRoutes.institutional, arguments: 'login')),
             const SizedBox(height: 24),
             const Text('O que vamos fazer hoje?', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w900, color: Color(0xFF422467))),
             const SizedBox(height: 12),
             _HomeAction(icon: Icons.description_outlined, title: 'Meu plano de parto',
               subtitle: 'Veja suas escolhas e gere o PDF', onTap: () => Navigator.pushNamed(context, AppRoutes.summary)),
-            const SizedBox(height: 10),
-            _HomeAction(icon: Icons.person_outline_rounded, title: 'Meu perfil',
-              subtitle: 'Informações da gestante', onTap: () => Navigator.pushNamed(context, AppRoutes.profile)),
             const SizedBox(height: 10),
             _HomeAction(icon: Icons.chat_bubble_outline_rounded, title: 'Minhas dúvidas',
               subtitle: 'Informações e perguntas frequentes', onTap: () => Navigator.pushNamed(context, AppRoutes.myQuestions)),
@@ -135,8 +178,8 @@ class _HomeScreenState extends State<HomeScreen> {
             Wrap(alignment: WrapAlignment.center, spacing: 6, children: [
               TextButton(onPressed: () => Navigator.pushNamed(context, AppRoutes.terms), child: const Text('Termos')),
               TextButton(onPressed: () => Navigator.pushNamed(context, AppRoutes.about), child: const Text('Sobre')),
-              TextButton(onPressed: () => Navigator.pushNamed(context, AppRoutes.ubs), child: const Text('Equipe UBS')),
-              TextButton(onPressed: () => Navigator.pushNamed(context, AppRoutes.admin), child: const Text('Administração')),
+              TextButton(onPressed: () => Navigator.pushNamed(context, AppRoutes.professionalAccount, arguments: 'login'), child: const Text('Equipe UBS')),
+              TextButton(onPressed: () => Navigator.pushNamed(context, AppRoutes.adminAccount, arguments: 'login'), child: const Text('Administração')),
             ]),
             TextButton.icon(onPressed: _removeConsent, icon: const Icon(Icons.privacy_tip_outlined, size: 17),
               label: const Text('Retirar aceite e apagar dados locais')),

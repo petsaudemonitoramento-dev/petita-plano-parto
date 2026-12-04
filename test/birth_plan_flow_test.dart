@@ -7,7 +7,7 @@ void main() {
 
   test('bundled questionnaire loads with unique IDs and usable options',
       () async {
-    final questions = await BirthPlanFlowService().loadQuestions();
+    final questions = await BirthPlanFlowService().bundledQuestions();
 
     expect(questions, isNotEmpty);
     expect(questions.map((q) => q.id).toSet(), hasLength(questions.length));

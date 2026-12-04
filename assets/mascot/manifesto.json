@@ -1,0 +1,340 @@
+{
+  "totais_bytes": {
+    "abertura": 472760,
+    "chat": 1065894,
+    "total": 1538654,
+    "png_mestres": 42247820
+  },
+  "arquivos": [
+    {
+      "arquivo": "abertura/base_rosa.webp",
+      "dimensoes": [
+        1254,
+        1254
+      ],
+      "bytes": 156744,
+      "qualidade_webp": 95,
+      "origem": "base_rosa.png",
+      "sha256": "7fbc5b6453a4632f9b2102724700dd9ddbf4a7e42fe6b254d62e5f5288166ae8"
+    },
+    {
+      "arquivo": "chat/base_rosa.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 39182,
+      "qualidade_webp": 90,
+      "origem": "base_rosa.png",
+      "sha256": "080a0e779b386370ff27c632f2e72bf86795bb7fb623cc2c3ee2d2782a2b84e8"
+    },
+    {
+      "arquivo": "abertura/base_lavanda.webp",
+      "dimensoes": [
+        1254,
+        1254
+      ],
+      "bytes": 157476,
+      "qualidade_webp": 95,
+      "origem": "base_lavanda.png",
+      "sha256": "0c43344d92bce89c6f80f8f96d46ad978724948d6e030eec486fee84e9c54ef8"
+    },
+    {
+      "arquivo": "chat/base_lavanda.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 38046,
+      "qualidade_webp": 90,
+      "origem": "base_lavanda.png",
+      "sha256": "a60269ac20ef30577e037e2fd024341f89ad397da2b7c88e35cdf4518ee2e09a"
+    },
+    {
+      "arquivo": "abertura/base_oceano.webp",
+      "dimensoes": [
+        1254,
+        1254
+      ],
+      "bytes": 158540,
+      "qualidade_webp": 95,
+      "origem": "base_oceano.png",
+      "sha256": "52685f268902b950af46bac7162704ea84f1ab29e3b9e7e2684b92656af70f8f"
+    },
+    {
+      "arquivo": "chat/base_oceano.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 38122,
+      "qualidade_webp": 90,
+      "origem": "base_oceano.png",
+      "sha256": "7be5585eecb297117364ff1fcdaa96ca912ce3edd6e598defe7a2297317ce2e8"
+    },
+    {
+      "arquivo": "chat/flutuando_rosa.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 36288,
+      "qualidade_webp": 90,
+      "origem": "flutuando_rosa.png",
+      "sha256": "0dee0e5b87129a58697a55b2e598feca0848d3e27557ac754bb4fd48e2ff63c7"
+    },
+    {
+      "arquivo": "chat/flutuando_lavanda.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 35862,
+      "qualidade_webp": 90,
+      "origem": "flutuando_lavanda.png",
+      "sha256": "a710dd6b24794b3b4b19e2ee1bc9f00db16ea8b63c33898ac54eff88c3a16a80"
+    },
+    {
+      "arquivo": "chat/flutuando_oceano.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 35252,
+      "qualidade_webp": 90,
+      "origem": "flutuando_oceano.png",
+      "sha256": "b01f29635b76307294183e0e9e7056e485994473bc1c411b37c5349856b8f47d"
+    },
+    {
+      "arquivo": "chat/acenando_rosa.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 42386,
+      "qualidade_webp": 90,
+      "origem": "acenando_rosa.png",
+      "sha256": "2278d3f55ecfb070dd359588c796130b1a56503c2ec4d7ab0b3b5045bd608ea2"
+    },
+    {
+      "arquivo": "chat/acenando_lavanda.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 41868,
+      "qualidade_webp": 90,
+      "origem": "acenando_lavanda.png",
+      "sha256": "933d779f4777ce031de1ff7f62c45617944a28fdab826ad1890444138426bc78"
+    },
+    {
+      "arquivo": "chat/acenando_oceano.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 42040,
+      "qualidade_webp": 90,
+      "origem": "acenando_oceano.png",
+      "sha256": "d7fb517c4edccabf8018836ccb62fa73af27584d47c1222b79021430ef4f3357"
+    },
+    {
+      "arquivo": "chat/piscando_rosa.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 38924,
+      "qualidade_webp": 90,
+      "origem": "piscando_rosa.png",
+      "sha256": "4d369add3d696e7dce6669d1ebfffcdde95896af1addc1acfe6dfbe9a5aa40da"
+    },
+    {
+      "arquivo": "chat/piscando_lavanda.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 37510,
+      "qualidade_webp": 90,
+      "origem": "piscando_lavanda.png",
+      "sha256": "0457ce8d6e19b304646e29ae8671b23b61da2741276650f676ad876693d4210e"
+    },
+    {
+      "arquivo": "chat/piscando_oceano.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 37818,
+      "qualidade_webp": 90,
+      "origem": "piscando_oceano.png",
+      "sha256": "61756e7a0cf427ece06e884f0e558115263e29002e622123535d0ba49d4848f5"
+    },
+    {
+      "arquivo": "chat/feliz_rosa.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 39000,
+      "qualidade_webp": 90,
+      "origem": "feliz_rosa.png",
+      "sha256": "cc01ace9c1a00a022f4ca07a5fbe0953bd52aca7b94644c15146db784df5d100"
+    },
+    {
+      "arquivo": "chat/feliz_lavanda.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 37614,
+      "qualidade_webp": 90,
+      "origem": "feliz_lavanda.png",
+      "sha256": "bef7fc9c35ba841b532e4980123ee353de8bcbb0245512c1509e07f0c5274fe7"
+    },
+    {
+      "arquivo": "chat/feliz_oceano.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 37876,
+      "qualidade_webp": 90,
+      "origem": "feliz_oceano.png",
+      "sha256": "96f2ea09d355dcb9865d66de5bfa35c1fd1577611c2a905dd9b60bbc1d499722"
+    },
+    {
+      "arquivo": "chat/falando_rosa.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 40804,
+      "qualidade_webp": 90,
+      "origem": "falando_rosa.png",
+      "sha256": "db525e2d1c941749a0704e252942632305aa4b8b23d6e8d16bda1a8853a4baa2"
+    },
+    {
+      "arquivo": "chat/falando_lavanda.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 39488,
+      "qualidade_webp": 90,
+      "origem": "falando_lavanda.png",
+      "sha256": "633a18fa20baa184fc9ce512cf37089e130099cb48ea7d1a7791cf38e049ef9b"
+    },
+    {
+      "arquivo": "chat/falando_oceano.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 39662,
+      "qualidade_webp": 90,
+      "origem": "falando_oceano.png",
+      "sha256": "ddc8682bb0b6341fb79cf2ed33c5cc0d08193ad1ebe9840cbb9ec1467954d686"
+    },
+    {
+      "arquivo": "chat/escutando_rosa.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 41650,
+      "qualidade_webp": 90,
+      "origem": "escutando_rosa.png",
+      "sha256": "3a572ed0834721ae1959f3aed01ea856fe1d70416a73400f55522702aefa5a68"
+    },
+    {
+      "arquivo": "chat/escutando_lavanda.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 40274,
+      "qualidade_webp": 90,
+      "origem": "escutando_lavanda.png",
+      "sha256": "e3cae9e7280e171fcc7b8665c6562c0f6b79992a678970f9d850c47e289c9881"
+    },
+    {
+      "arquivo": "chat/escutando_oceano.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 40184,
+      "qualidade_webp": 90,
+      "origem": "escutando_oceano.png",
+      "sha256": "bc1a561548f486a1c473cb616e2e94b7c0e7c7419ec49dc0631a5fb1457f206e"
+    },
+    {
+      "arquivo": "chat/pensando_rosa.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 41944,
+      "qualidade_webp": 90,
+      "origem": "pensando_rosa.png",
+      "sha256": "b7a2f7a4c51306a45d94deda2206a653bf156bac72b338b858b0dd94ab3c4ef7"
+    },
+    {
+      "arquivo": "chat/pensando_lavanda.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 40388,
+      "qualidade_webp": 90,
+      "origem": "pensando_lavanda.png",
+      "sha256": "1a5c045915c8c40313e505412b980a4a4a44221830333cdfaaff40bf5564d58b"
+    },
+    {
+      "arquivo": "chat/pensando_oceano.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 40564,
+      "qualidade_webp": 90,
+      "origem": "pensando_oceano.png",
+      "sha256": "01f66c5a4afb787f0e2bc246133a62de360dea21ba8488336aac37b23d27f7e3"
+    },
+    {
+      "arquivo": "chat/confirmando_rosa.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 41722,
+      "qualidade_webp": 90,
+      "origem": "confirmando_rosa.png",
+      "sha256": "97345238b402e1383d8e1a51b50986ef5a6e2f35d18fe87e390228412333ebcb"
+    },
+    {
+      "arquivo": "chat/confirmando_lavanda.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 41284,
+      "qualidade_webp": 90,
+      "origem": "confirmando_lavanda.png",
+      "sha256": "38b19692f9e61ab4e408d3f33408cf23adff3fa3310a176aea8ec4d8b6d61b32"
+    },
+    {
+      "arquivo": "chat/confirmando_oceano.webp",
+      "dimensoes": [
+        512,
+        512
+      ],
+      "bytes": 40142,
+      "qualidade_webp": 90,
+      "origem": "confirmando_oceano.png",
+      "sha256": "313beb3a96456427a8789f2bac8e4ab99a6bab6deef23a85e748daaf23f34ce0"
+    }
+  ]
+}

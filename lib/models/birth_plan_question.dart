@@ -6,6 +6,8 @@ class BirthPlanQuestion {
     required this.options,
     this.multiple = false,
     this.allowOther = false,
+    this.reportTitle,
+    this.explanation,
   });
 
   final String id;
@@ -14,6 +16,14 @@ class BirthPlanQuestion {
   final List<String> options;
   final bool multiple;
   final bool allowOther;
+  final String? reportTitle;
+  final String? explanation;
+
+  Map<String, dynamic> toJson() => {
+    'id': id, 'section': section, 'question': question, 'options': options,
+    'multiple': multiple, 'allowOther': allowOther,
+    'reportTitle': reportTitle ?? question, 'explanation': explanation ?? '',
+  };
 
   factory BirthPlanQuestion.fromJson(Map<String, dynamic> json) {
     return BirthPlanQuestion(
@@ -23,6 +33,8 @@ class BirthPlanQuestion {
       options: List<String>.from(json['options'] as List),
       multiple: json['multiple'] as bool? ?? false,
       allowOther: json['allowOther'] as bool? ?? false,
+      reportTitle: json['reportTitle'] as String?,
+      explanation: json['explanation'] as String?,
     );
   }
 }
