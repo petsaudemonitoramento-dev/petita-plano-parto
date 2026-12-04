@@ -114,6 +114,7 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
     final freeText = TextEditingController(text: initialText);
     final isDate = question.id == 'dpp';
     var knownDpp = true;
+    var saving = false;
     DialogRoute<List<String>>? editorRoute;
     try {
       final route = editorRoute = DialogRoute<List<String>>(
@@ -174,12 +175,34 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
               ],
             ))),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+              TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Cancelar')),
               FilledButton(
-                onPressed: canSave ? () => Navigator.pop(ctx, isDate ? [typed] : [
-                  ...selected,
-                  if (typed.isNotEmpty) ...(typed == initialText.trim() ? custom : [typed]),
-                ]) : null,
+                onPressed: canSave && !saving ? () async {
+                  final current = freeText.text.trim();
+                  final values = isDate ? [current] : <String>[
+                    ...selected,
+                    if (current.isNotEmpty) ...(current == initialText.trim() ? custom : [current]),
+                  ];
+                  if (values.isEmpty) return;
+                  refresh(() => saving = true);
+                  try {
+                    final ok = await confirmLocalChange(ctx, () async {
+                      await _storage.saveConsultationNotes(_consultationNotesController.text);
+                      if (isDate) {
+                        await _storage.savePlanDueDate(values.single, fromDum: !knownDpp);
+                      } else {
+                        await _storage.savePlanAnswer(question.id, values);
+                      }
+                    });
+                    if (!ctx.mounted) return;
+                    if (ok) { Navigator.pop(ctx, values); }
+                    else { refresh(() => saving = false); }
+                  } catch (_) {
+                    if (!ctx.mounted) return;
+                    showLocalPersistenceError(ctx);
+                    refresh(() => saving = false);
+                  }
+                } : null,
                 child: const Text('Salvar minha escolha'),
               ),
             ],
@@ -188,17 +211,6 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
       );
       final result = await Navigator.of(context, rootNavigator: true).push(route);
       if (!mounted || result == null || result.isEmpty) return;
-      // Preserve consultation notes being edited before refreshing the summary.
-      if (!await confirmLocalChange(context, () => _storage.saveConsultationNotes(_consultationNotesController.text))) return;
-      if (!mounted) return;
-      if (!await confirmLocalChange(context, () async {
-        if (isDate) {
-          await _storage.savePlanDueDate(result.single, fromDum: !knownDpp);
-        } else {
-          await _storage.savePlanAnswer(question.id, result);
-        }
-      })) return;
-      if (!mounted) return;
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Resposta atualizada no plano.')));
     } finally {
