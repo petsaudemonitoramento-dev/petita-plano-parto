@@ -114,8 +114,9 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
     final freeText = TextEditingController(text: initialText);
     final isDate = question.id == 'dpp';
     var knownDpp = true;
+    DialogRoute<List<String>>? editorRoute;
     try {
-      final route = DialogRoute<List<String>>(
+      final route = editorRoute = DialogRoute<List<String>>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(builder: (ctx, refresh) {
           final typed = freeText.text.trim();
@@ -186,9 +187,6 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
         }),
       );
       final result = await Navigator.of(context, rootNavigator: true).push(route);
-      // The pop result arrives before the reverse transition finishes. Keep
-      // the text controller alive until the dialog overlay is removed.
-      await route.completed;
       if (!mounted || result == null || result.isEmpty) return;
       // Preserve consultation notes being edited before refreshing the summary.
       if (!await confirmLocalChange(context, () => _storage.saveConsultationNotes(_consultationNotesController.text))) return;
@@ -204,6 +202,9 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
       await _load();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Resposta atualizada no plano.')));
     } finally {
+      // Persistence starts on confirmation; dispose only after the overlay
+      // and its closing transition have released the text field.
+      await editorRoute?.completed;
       freeText.dispose();
       if (mounted) setState(() => _editingAnswer = false);
     }
