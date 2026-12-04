@@ -10,6 +10,7 @@ import 'screens/chat/chat_screen.dart';
 import 'screens/consent/consent_gate_screen.dart';
 import 'screens/home/home_screen.dart';
 import 'screens/profile/profile_screen.dart';
+import 'screens/profile/patient_account_screen.dart';
 import 'screens/terms/terms_screen.dart';
 
 class PlanoPartoPetSaudeApp extends StatelessWidget {
@@ -35,6 +36,7 @@ class PlanoPartoPetSaudeApp extends StatelessWidget {
         AppRoutes.planSync: (_) => const ConsentRequiredScreen(child: InstitutionalAccountScreen(syncOnly: true)),
         AppRoutes.professionalAccount: (_) => const InstitutionalAccountScreen(professional: true),
         AppRoutes.adminAccount: (_) => const InstitutionalAccountScreen(professional: true, adminEntry: true),
+        AppRoutes.patientAccount: (_) => const ConsentRequiredScreen(child: PatientAccountScreen()),
         AppRoutes.profile: (_) => const ConsentRequiredScreen(child: ProfileScreen()),
         AppRoutes.ubs: (_) => const InstitutionalAreaScreen(),
         AppRoutes.admin: (_) => const InstitutionalAreaScreen(adminEntry: true),
