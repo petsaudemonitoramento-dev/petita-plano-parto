@@ -115,7 +115,7 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
     final isDate = question.id == 'dpp';
     var knownDpp = true;
     try {
-      final result = await showDialog<List<String>>(
+      final route = DialogRoute<List<String>>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(builder: (ctx, refresh) {
           final typed = freeText.text.trim();
@@ -185,6 +185,10 @@ class _BirthPlanSummaryScreenState extends State<BirthPlanSummaryScreen> {
           );
         }),
       );
+      final result = await Navigator.of(context, rootNavigator: true).push(route);
+      // The pop result arrives before the reverse transition finishes. Keep
+      // the text controller alive until the dialog overlay is removed.
+      await route.completed;
       if (!mounted || result == null || result.isEmpty) return;
       // Preserve consultation notes being edited before refreshing the summary.
       if (!await confirmLocalChange(context, () => _storage.saveConsultationNotes(_consultationNotesController.text))) return;
